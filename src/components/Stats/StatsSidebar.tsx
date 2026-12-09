@@ -13,7 +13,7 @@ export type AiStats = {
 
 function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="panel scan-line p-4">
+    <section className="panel scan-line shrink-0 p-4">
       <header className="mb-3 flex items-center justify-between">
         <h2 className="label-hud neon-text">{title}</h2>
         {right}
@@ -53,11 +53,17 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function StatsSidebar({ stats }: { stats: AiStats }) {
+export function StatsSidebar({
+  stats,
+  showAiStats = true,
+}: {
+  stats: AiStats;
+  showAiStats?: boolean | undefined;
+}) {
   const t = useTelemetry();
 
   return (
-    <aside className="flex w-full flex-col gap-4 overflow-y-auto pl-1">
+    <div className="flex w-full shrink-0 flex-col gap-3">
       <Panel title="Hardware Metrics" right={<span className="text-[0.62rem] text-[color:var(--signal)]">LIVE</span>}>
         <Meter label="CPU Load (main thread)" value={t.cpu} />
         <Meter label="Render Load (frame budget)" value={t.gpu} />
@@ -66,12 +72,12 @@ export function StatsSidebar({ stats }: { stats: AiStats }) {
         ) : (
           <Row label="Memory" value={t.deviceMemoryGB > 0 ? `${t.deviceMemoryGB} GB device RAM` : "Not exposed"} />
         )}
-        <ul className="mt-3 space-y-2.5 border-t border-border pt-3">
+        <ul className="mt-3 space-y-2 border-t border-border pt-2.5">
           <Row label="Logical Cores" value={t.cores ? String(t.cores) : "Unknown"} />
           <Row label="Platform" value={t.platform} />
           <Row label="Frame Rate" value={`${t.fps} FPS`} />
         </ul>
-        <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs">
+        <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 text-xs">
           <span className="flex items-center gap-2 text-muted-foreground">
             <BatteryCharging className="size-4" /> Battery Level
           </span>
@@ -81,23 +87,24 @@ export function StatsSidebar({ stats }: { stats: AiStats }) {
         </div>
       </Panel>
 
-      <Panel
-        title="AI Statistics"
-        right={<span className="text-[0.62rem] text-muted-foreground">Updated</span>}
-      >
-        <ul className="space-y-2.5">
-          <Row label="AI Model" value={stats.model} />
-          <Row label="Response Latency" value={`${stats.responseMs} ms`} />
-          <Row label="Voice Latency" value={`${stats.voiceMs} ms`} />
-          <Row label="Tokens Used" value={stats.tokens.toLocaleString()} />
-          <Row label="Search Status" value={stats.search} />
-          <Row label="Confidence Level" value={`${stats.confidence.toFixed(1)}%`} />
-          <Row label="Memory Status" value={stats.memory} />
-          <Row label="Internet Latency" value={`${t.ping} ms`} />
-          <Row label="Network" value={t.online ? (t.downlink > 0 ? `${t.downlink} Mb/s · ${t.netType}` : "Online") : "Offline"} />
-        </ul>
-      </Panel>
-
-    </aside>
+      {showAiStats && (
+        <Panel
+          title="AI Statistics"
+          right={<span className="text-[0.62rem] text-muted-foreground">Updated</span>}
+        >
+          <ul className="space-y-2.5">
+            <Row label="AI Model" value={stats.model} />
+            <Row label="Response Latency" value={`${stats.responseMs} ms`} />
+            <Row label="Voice Latency" value={`${stats.voiceMs} ms`} />
+            <Row label="Tokens Used" value={stats.tokens.toLocaleString()} />
+            <Row label="Search Status" value={stats.search} />
+            <Row label="Confidence Level" value={`${stats.confidence.toFixed(1)}%`} />
+            <Row label="Memory Status" value={stats.memory} />
+            <Row label="Internet Latency" value={`${t.ping} ms`} />
+            <Row label="Network" value={t.online ? (t.downlink > 0 ? `${t.downlink} Mb/s · ${t.netType}` : "Online") : "Offline"} />
+          </ul>
+        </Panel>
+      )}
+    </div>
   );
 }

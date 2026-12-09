@@ -25,7 +25,7 @@ export function DiagnosticsPanel({ diag, facts, pending }: Props) {
   const errorRate = diag.requests ? (diag.errors / diag.requests) * 100 : 0;
 
   return (
-    <section className="panel p-4">
+    <section className="panel shrink-0 p-4">
       <header className="mb-3 flex items-center justify-between">
         <h2 className="label-hud neon-text flex items-center gap-1.5">
           <Activity className="size-3" /> Live Diagnostics
