@@ -1,0 +1,16 @@
+{
+  "name": "J.A.R.V.I.S. AI OS",
+  "short_name": "JARVIS",
+  "description": "Futuristic JARVIS-style AI assistant with a live neural core, voice, and chat.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070a14",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

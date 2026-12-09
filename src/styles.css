@@ -1,0 +1,629 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-panel: var(--panel);
+  --color-neon: var(--neon);
+  --color-neon-soft: var(--neon-soft);
+  --color-signal: var(--signal);
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  --radius: 0.9rem;
+  --glow: 0.75;
+  --accent-hue: 250;
+
+  --background: oklch(0.115 0.004 260);
+  --foreground: oklch(0.96 0.003 260);
+  --card: oklch(0.155 0.005 260 / 0.74);
+  --card-foreground: oklch(0.96 0.003 260);
+  --popover: oklch(0.145 0.005 260 / 0.94);
+  --popover-foreground: oklch(0.96 0.003 260);
+  --primary: oklch(0.72 0.16 var(--accent-hue));
+  --primary-foreground: oklch(0.98 0.002 260);
+  --secondary: oklch(0.2 0.006 260);
+  --secondary-foreground: oklch(0.95 0.003 260);
+  --muted: oklch(0.185 0.005 260);
+  --muted-foreground: oklch(0.73 0.008 260);
+  --accent: oklch(0.26 0.04 var(--accent-hue));
+  --accent-foreground: oklch(0.97 0.003 260);
+  --destructive: oklch(0.64 0.2 25);
+  --destructive-foreground: oklch(0.98 0.005 260);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.15);
+  --ring: oklch(0.74 0.15 var(--accent-hue));
+
+  --panel: oklch(0.155 0.005 260 / 0.72);
+  --neon: oklch(0.76 0.14 var(--accent-hue));
+  --neon-soft: oklch(0.95 0.015 var(--accent-hue));
+  --signal: oklch(0.8 0.13 var(--accent-hue));
+  --success: oklch(0.78 0.15 156);
+
+  --scrollbar-thumb: oklch(1 0 0 / 0.24);
+  --scrollbar-track: transparent;
+
+  --gradient-shell:
+    radial-gradient(
+      90% 55% at 50% -10%,
+      oklch(0.32 0.07 var(--accent-hue) / 0.24),
+      transparent 65%
+    ),
+    radial-gradient(
+      70% 50% at 50% 108%,
+      oklch(0.24 0.04 var(--accent-hue) / 0.16),
+      transparent 70%
+    ),
+    linear-gradient(180deg, oklch(0.125 0.004 260), oklch(0.095 0.004 260));
+  --gradient-orb: radial-gradient(
+    circle at 38% 32%,
+    oklch(1 0 0),
+    oklch(0.78 0.14 var(--accent-hue)) 38%,
+    oklch(0.4 0.12 var(--accent-hue)) 72%,
+    oklch(0.14 0.02 260) 100%
+  );
+  --shadow-panel:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 18px 44px -22px oklch(0 0 0 / 0.8),
+    0 0 0 1px oklch(1 0 0 / 0.04);
+  --shadow-neon:
+    0 0 20px oklch(0.74 0.15 var(--accent-hue) / calc(0.32 * var(--glow)));
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: auto;
+  }
+
+  body {
+    background: var(--gradient-shell);
+    background-attachment: fixed;
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    accent-color: var(--neon);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--neon) 28%, transparent);
+    color: var(--foreground);
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+@utility panel {
+  background: var(--panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: var(--shadow-panel);
+}
+
+@utility neon-text {
+  color: var(--color-foreground);
+  text-shadow: 0 0 18px oklch(0.76 0.14 var(--accent-hue) / calc(0.28 * var(--glow)));
+}
+
+@utility label-hud {
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@utility brand-mark {
+  font-family: var(--font-brand);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: transparent;
+  background-image: linear-gradient(
+    110deg,
+    var(--color-foreground),
+    var(--color-neon) 55%,
+    var(--color-neon-soft)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+@utility scan-line {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 16px;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.14), transparent);
+    pointer-events: none;
+  }
+}
+
+@keyframes orb-float {
+  0%,
+  100% {
+    transform: translateY(-8px);
+  }
+  50% {
+    transform: translateY(10px);
+  }
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: scale(1.035);
+    filter: brightness(1.15);
+  }
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spin-rev {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+/* ── futuristic orb FX ─────────────────────────────────────────── */
+@keyframes orb-scan {
+  0% {
+    transform: translateY(-130%);
+    opacity: 0;
+  }
+  10%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(130%);
+    opacity: 0;
+  }
+}
+
+@keyframes orb-sweep {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 0.9;
+  }
+  40%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes orb-satellite {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes orb-counter {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes orb-dash {
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+
+@keyframes orb-arc-flicker {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  8% {
+    opacity: 0.85;
+  }
+  16% {
+    opacity: 0.2;
+  }
+  24% {
+    opacity: 0.7;
+  }
+  40% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes orb-hex-drift {
+  0%,
+  100% {
+    opacity: 0.16;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes orb-blip {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+}
+
+/* churning holo-plasma: rotate while stretching, so the fluid folds on itself */
+@keyframes plasma-churn {
+  0% {
+    transform: rotate(0deg) scale(1.05, 0.92);
+  }
+  33% {
+    transform: rotate(120deg) scale(0.9, 1.12);
+  }
+  66% {
+    transform: rotate(240deg) scale(1.14, 0.96);
+  }
+  100% {
+    transform: rotate(360deg) scale(1.05, 0.92);
+  }
+}
+
+/* counter-swirling wisp layer that drifts off-center */
+@keyframes plasma-swirl {
+  0% {
+    transform: rotate(360deg) translate(4%, -3%) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) translate(-5%, 4%) scale(1.12);
+  }
+  100% {
+    transform: rotate(0deg) translate(4%, -3%) scale(1);
+  }
+}
+
+/* slow density pulse of the plasma body */
+@keyframes plasma-bloom {
+  0%,
+  100% {
+    opacity: 0.55;
+    filter: blur(20px);
+  }
+  50% {
+    opacity: 0.95;
+    filter: blur(14px);
+  }
+}
+
+/* spark particle: rises from the core, flickers, fades out */
+@keyframes plasma-spark {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--spark-a)) translateY(0) scale(0.4);
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(calc(var(--spark-a) + var(--spark-arc))) translateY(calc(-1 * var(--spark-d))) scale(1.1);
+  }
+}
+
+
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes flicker-in {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.6;
+  }
+  55% {
+    opacity: 0.15;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes launch-veil {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes launch-warp {
+  0% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(3.6);
+    opacity: 0;
+  }
+}
+
+@keyframes launch-beam {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  35% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes launch-card {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@keyframes launch-progress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* Adaptive performance mode — engaged automatically when frame rate drops. */
+.perf-lite {
+  --glow: 0.4;
+}
+.perf-lite .panel {
+  backdrop-filter: none;
+}
+.perf-lite .scan-line::after {
+  display: none;
+}
+.perf-lite [data-orb-plasma],
+.perf-lite [data-orb-wave] {
+  animation-play-state: paused;
+  opacity: 0.5;
+}
+
+/* ── Native <dialog> slide-in drawer (mobile/tablet HUD sidebars) ── */
+.hud-drawer {
+  --drawer-width: min(22rem, 86dvw);
+  --drawer-backdrop: 0;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.hud-drawer::backdrop {
+  background: #000;
+  opacity: calc(var(--drawer-backdrop) * 0.65);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.hud-drawer-scroller {
+  position: relative;
+  display: grid;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+.hud-drawer[data-side="left"] .hud-drawer-scroller {
+  grid-template-columns: var(--drawer-width) 100%;
+}
+
+.hud-drawer[data-side="right"] .hud-drawer-scroller {
+  grid-template-columns: 100% var(--drawer-width);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.hud-drawer-scroller::after {
+  content: "";
+  scroll-snap-align: end;
+}
+
+.hud-drawer[data-side="left"] .hud-drawer-scroller::after {
+  grid-column: 2;
+  scroll-initial-target: nearest;
+}
+
+.hud-drawer[data-side="right"] .hud-drawer-scroller::after {
+  grid-column: 1;
+  scroll-snap-align: start;
+  scroll-initial-target: nearest;
+}
+
+.hud-drawer-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-snap-align: start;
+  background: oklch(0.13 0.005 260 / 0.94);
+  backdrop-filter: blur(24px) saturate(140%);
+  border-color: oklch(1 0 0 / 0.1);
+}
+
+.hud-drawer[data-side="left"] .hud-drawer-sheet {
+  grid-column: 1;
+  border-right: 1px solid oklch(1 0 0 / 0.1);
+}
+
+.hud-drawer[data-side="right"] .hud-drawer-sheet {
+  grid-column: 2;
+  scroll-snap-align: end;
+  border-left: 1px solid oklch(1 0 0 / 0.1);
+}
+
+@supports (animation-timeline: scroll()) {
+  @property --drawer-backdrop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+  }
+
+  .hud-drawer {
+    timeline-scope: --drawer-fade;
+    animation-timeline: --drawer-fade;
+  }
+
+  .hud-drawer[data-side="left"] {
+    animation: fade-drawer-left linear both;
+    animation-timeline: --drawer-fade;
+  }
+
+  .hud-drawer[data-side="right"] {
+    animation: fade-drawer-right linear both;
+    animation-timeline: --drawer-fade;
+  }
+
+  .hud-drawer-scroller {
+    scroll-timeline: --drawer-fade x;
+  }
+
+  @keyframes fade-drawer-left {
+    0% { --drawer-backdrop: 1; }
+    100% { --drawer-backdrop: 0; }
+  }
+
+  @keyframes fade-drawer-right {
+    0% { --drawer-backdrop: 0; }
+    100% { --drawer-backdrop: 1; }
+  }
+}
+
+@media (forced-colors: active) {
+  .panel,
+  .hud-drawer-sheet {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

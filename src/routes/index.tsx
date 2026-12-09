@@ -1,0 +1,1008 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Header } from "@/components/Header/Header";
+import { LiveMode } from "@/components/Live/LiveMode";
+import { LeftSidebar } from "@/components/Sidebar/LeftSidebar";
+import { type AiStats } from "@/components/Stats/StatsSidebar";
+import { SideDrawer } from "@/components/Hud/SideDrawer";
+import { ProactiveBar } from "@/components/Proactive/ProactiveBar";
+import { FocusTimerPill } from "@/components/Proactive/FocusTimerPill";
+import { Orb } from "@/components/Orb/Orb";
+import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
+import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
+import { SettingsPanel } from "@/components/Settings/SettingsPanel";
+import { BootScreen } from "@/components/Boot/BootScreen";
+import { LaunchOverlay, type LaunchTarget } from "@/components/Launch/LaunchOverlay";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { AuthCard } from "@/components/Auth/AuthCard";
+import { useSettings, PERSONA_PRESETS } from "@/hooks/useSettings";
+import { useThreads, pruneMessages } from "@/hooks/useThreads";
+import { useVoice, type OrbState } from "@/hooks/useVoice";
+import { useMemory } from "@/hooks/useMemory";
+import { useDiagnostics } from "@/hooks/useDiagnostics";
+import {
+  useReminders,
+  requestDesktopAlertPermission,
+  sendDesktopAlert,
+  playAlertChime,
+} from "@/hooks/useReminders";
+import { useAuth } from "@/hooks/useAuth";
+import { useWakeWord } from "@/hooks/useWakeWord";
+import { useCloudSync } from "@/hooks/useCloudSync";
+import { useNavigate } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
+import { playStartupChime } from "@/lib/startup-sound";
+import { parseCommand, launch } from "@/services/automation";
+import { parseReminder, parseTimer, suggestNext, formatDue, type Suggestion } from "@/services/proactive";
+import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
+import { createCalendarTask, listCalendarTasks } from "@/lib/calendar.functions";
+
+export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "J.A.R.V.I.S. AI OS — Indus Forge Desktop Assistant" },
+      {
+        name: "description",
+        content:
+          "A futuristic desktop AI assistant with streaming replies, long-term memory, proactive automation, live diagnostics and one-tap browser control.",
+      },
+      { property: "og:title", content: "J.A.R.V.I.S. AI OS — Indus Forge Desktop Assistant" },
+      {
+        property: "og:description",
+        content:
+          "A futuristic desktop AI assistant with streaming replies, long-term memory, proactive automation, live diagnostics and one-tap browser control.",
+      },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://jarvis0777.lovable.app/" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+    links: [{ rel: "canonical", href: "https://jarvis0777.lovable.app/" }],
+  }),
+  component: Index,
+});
+
+function dayLabel(at?: number) {
+  if (!at) return "";
+  const days = Math.floor((Date.now() - at) / 86400000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days} days ago`;
+}
+
+function greetingFor(date: Date) {
+  const h = date.getHours();
+  if (h < 12) return "Good Morning";
+  if (h < 17) return "Good Afternoon";
+  return "Good Evening";
+}
+
+/** Strips fenced code blocks so TTS speaks explanations instead of reading raw C/Python syntax aloud. */
+function speakableText(text: string): string {
+  return text.replace(/```[\s\S]*?```/g, " Code block ready. ").replace(/```[\s\S]*$/g, "").trim();
+}
+
+/** Splits streamed text into speakable sentences so audio starts before the reply ends. */
+function nextSentence(text: string, from: number) {
+  const rest = text.slice(from);
+  // Hold back while inside an unclosed fenced code block so code isn't spoken aloud.
+  const openFences = (text.slice(0, from).match(/```/g) ?? []).length;
+  if (openFences % 2 === 1) {
+    const closeIdx = rest.indexOf("```");
+    if (closeIdx === -1) return null;
+    return { segment: "Code block ready.", end: from + closeIdx + 3 };
+  }
+  const fenceStart = rest.indexOf("```");
+  if (fenceStart !== -1 && fenceStart < 12) {
+    const closeIdx = rest.indexOf("```", fenceStart + 3);
+    if (closeIdx === -1) return null;
+    return { segment: "Code block ready.", end: from + closeIdx + 3 };
+  }
+  const match = /[.!?…]\s|\n/.exec(rest);
+  if (!match || match.index === undefined) return null;
+  const end = from + match.index + 1;
+  const segment = speakableText(text.slice(from, end));
+  return segment.length >= 12 ? { segment, end } : null;
+}
+
+
+
+function Index() {
+  const navigate = useNavigate();
+  const { user, signedIn } = useAuth();
+  const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
+  const memory = useMemory();
+  /** Latest interim transcript — used as a fallback when wake-word capture times out. */
+  const interimRef = useRef("");
+  const voice = useVoice({
+    voiceURI: settings.voiceURI,
+    lang: settings.micLang,
+    continuous: settings.micMode === "continuous" && settings.micContinuous,
+    onError: (m) => toast.error(m),
+    onInterim: (t) => {
+      interimRef.current = t;
+      setInput(t);
+    },
+  });
+
+  const [booting, setBooting] = useState(true);
+  const {
+    threads,
+    activeThread,
+    activeId: activeThreadId,
+    messages,
+    setMessages,
+    loaded: historyLoaded,
+    createThread,
+    selectThread,
+    renameThread,
+    deleteThread,
+    clearAllThreads,
+    exportThread,
+  } = useThreads();
+  const [input, setInput] = useState("");
+  /** Image staged in the composer, sent with the next message. */
+  const [pendingImage, setPendingImage] = useState<{ dataUrl: string; name: string } | null>(null);
+
+  /** Stage (or clear) an image attachment for the next message. */
+  const attachImage = useCallback((file: File | null) => {
+    if (!file) {
+      setPendingImage(null);
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      toast.error("That file isn't an image.");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      toast.error("Image is too large (max 4 MB).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : null;
+      if (dataUrl) setPendingImage({ dataUrl, name: file.name });
+    };
+    reader.onerror = () => toast.error("Couldn't read that image.");
+    reader.readAsDataURL(file);
+  }, []);
+
+
+
+  const [busy, setBusy] = useState(false);
+  // Which provider in the fallback chain answered the most recent message.
+  const [lastProvider, setLastProvider] = useState<string | null>(null);
+  const voiceOn = settings.voiceOutput;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [greeting, setGreeting] = useState("Good Day");
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [stats, setStats] = useState<AiStats>({
+    model: "Neural Core v2 · Streamed",
+    responseMs: 0,
+    voiceMs: 0,
+    tokens: 0,
+    search: "Active (Secure)",
+    confidence: 99.2,
+    memory: "Synced (Local)",
+  });
+
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const pttBuffer = useRef<string[]>([]);
+  const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
+  const submitRef = useRef<(text: string) => void>(() => {});
+
+  const { diagnostics, record } = useDiagnostics((lite) => {
+    if (lite) toast.info("Adaptive mode: visuals throttled to keep responses instant.");
+  });
+
+  const say = useCallback(
+    (text: string) => {
+      if (!voiceOn) return;
+      const t = performance.now();
+      voice.speak(text);
+      setStats((s) => ({ ...s, voiceMs: Math.round(performance.now() - t) + 180 }));
+    },
+    [voice, voiceOn],
+  );
+
+  const push = useCallback(
+    (role: Message["role"], content: string, image?: string) =>
+      setMessages((m) => [...m, { id: crypto.randomUUID(), role, content, at: Date.now(), ...(image ? { image } : {}) }]),
+    [],
+  );
+
+
+  const reminders = useReminders((r) => {
+    const isTimer = r.kind === "timer";
+    const line = isTimer
+      ? `${r.text} complete, ${settings.userName}.`
+      : `Reminder, ${settings.userName}: ${r.text}.`;
+    push("assistant", line);
+    playAlertChime();
+    sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Reminder", r.text);
+    say(line);
+    toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`);
+  });
+
+  const cloud = useCloudSync({
+    user,
+    localReady: loaded && historyLoaded,
+    settings,
+    applySettings: applyAll,
+    messages,
+    setMessages,
+    reminders: reminders.reminders,
+    setReminders: reminders.replaceAll,
+  });
+
+  const signOut = useCallback(async () => {
+    await supabase.auth.signOut();
+    toast.success("Signed out. Local session retained on this device.");
+  }, []);
+
+  useEffect(() => setGreeting(greetingFor(new Date())), []);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("rakz.assistant.chatMinimized.v1") === "1") {
+        setChatMinimized(true);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const toggleChatMinimized = useCallback((next: boolean) => {
+    setChatMinimized(next);
+    try {
+      localStorage.setItem("rakz.assistant.chatMinimized.v1", next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    setStats((s) => ({
+      ...s,
+      memory: `${memory.facts.length} facts · ${cloud.hydrated ? "cloud synced" : "local"}`,
+    }));
+  }, [memory.facts.length, cloud.hydrated]);
+
+  const orbState: OrbState = voice.listening
+    ? "listening"
+    : voice.speaking
+      ? "speaking"
+      : busy
+        ? "thinking"
+        : "idle";
+
+  const submit = useCallback(
+    async (raw: string, image?: string, opts?: { skipUserPush?: boolean; baseMessages?: Message[] }) => {
+      const text = raw.trim() || (image ? "Describe this image — exact positions and dimensions of everything you see." : "");
+      if (!text || busy) return;
+      if (!opts?.skipUserPush) {
+        setInput("");
+        setPendingImage(null);
+        setSuggestions([]);
+        push("user", text, image);
+        if (settings.echoUser && !image) say(text);
+        if (image) say("Analysing the image now.");
+      }
+
+
+      const learned = memory.learnFrom(text);
+
+      const cleaned = text
+        .replace(new RegExp(`^(hey |ok |okay )?(${settings.assistantName}|jarvis)[,:!\\s]+`, "i"), "")
+        .trim();
+
+      // Proactive: schedule timers & reminders locally, no round-trip needed.
+      const timerReq = parseTimer(cleaned || text);
+      if (timerReq) {
+        void requestDesktopAlertPermission();
+        reminders.add(timerReq.text, Date.now() + timerReq.durationMs, {
+          kind: "timer",
+          durationMs: timerReq.durationMs,
+        });
+        const reply = `Started ${timerReq.text} for ${formatDue(Date.now() + timerReq.durationMs)}.`;
+        push("assistant", reply);
+        say(reply);
+        setStats((s) => ({ ...s, responseMs: 12, search: "Timer" }));
+        return;
+      }
+
+      const reminder = parseReminder(cleaned || text);
+      if (reminder) {
+        void requestDesktopAlertPermission();
+        reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
+        const reply = `Scheduled: ${reminder.text} — in ${formatDue(reminder.dueAt)}.`;
+        push("assistant", reply);
+        say(reply);
+        setStats((s) => ({ ...s, responseMs: 12, search: "Automation" }));
+        return;
+      }
+
+      // Google Calendar: create tasks / read the agenda.
+      const calendar = parseCalendarCommand(cleaned || text);
+      if (calendar) {
+        setBusy(true);
+        try {
+          if (calendar.kind === "create") {
+            const event = await createCalendarTask({
+              data: {
+                summary: calendar.summary,
+                startIso: calendar.startIso,
+                durationMinutes: calendar.durationMinutes,
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
+              },
+            });
+            const reply = `Added to your calendar: ${event.summary} — ${formatWhen(event.start)}.`;
+            push("assistant", reply);
+            say(reply);
+          } else {
+            const events = await listCalendarTasks({ data: { max: 5 } });
+            const reply = events.length
+              ? `Next up:\n${events.map((e) => `• ${e.summary} — ${formatWhen(e.start)}`).join("\n")}`
+              : "Your calendar is clear for now.";
+            push("assistant", reply);
+            say(events.length ? "Here is your agenda." : "Your calendar is clear.");
+          }
+          setStats((s) => ({ ...s, search: "Calendar" }));
+        } catch (err) {
+          const reply = `Calendar link failed: ${err instanceof Error ? err.message : "unknown error"}`;
+          push("assistant", reply);
+          toast.error("Google Calendar request failed.");
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
+
+      const command = parseCommand(cleaned || text);
+      if (command) {
+        const opened = launch(command.url);
+        if (!opened) toast.info("Allow pop-ups for this site so I can launch pages instantly.");
+        setLaunchTarget({ label: command.label ?? "Portal", url: command.url, id: Date.now(), ok: opened });
+        push("assistant", command.reply);
+        say(command.reply);
+        setStats((s) => ({ ...s, responseMs: 40, confidence: 99.9, search: "Automation" }));
+        return;
+      }
+
+      if (learned) toast.success(`Remembered: ${learned}`);
+
+      setBusy(true);
+      const started = performance.now();
+      let ttfb = 0;
+      const assistantId = crypto.randomUUID();
+        let acc = "";
+        let sources: MessageSource[] = [];
+        let searchLabel = settings.webSearchEnabled ? "Web Grounding" : "Active (Secure)";
+        let spokenUpTo = 0;
+        let spokeAnything = false;
+
+      try {
+        const sourceMessages = opts?.baseMessages ?? messages;
+        const history = [
+          // Older turns are sent as text only — image bytes stay with the latest turn.
+          ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(-20),
+          { role: "user" as const, content: text, at: Date.now() },
+        ].map((m, i, arr) => ({
+          role: m.role,
+          content: m.at && Date.now() - m.at > 3600000 ? `[${dayLabel(m.at)}] ${m.content}` : m.content,
+          ...(image && i === arr.length - 1 ? { image } : {}),
+        }));
+
+
+        const activePreset = PERSONA_PRESETS.find((p) => p.id === settings.personaPreset);
+        const effectivePersona =
+          settings.personaPreset === "custom"
+            ? settings.persona
+            : activePreset?.prompt || settings.persona;
+
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: history,
+            assistantName: settings.assistantName,
+            userName: settings.userName,
+            persona: effectivePersona || undefined,
+            personaPreset: settings.personaPreset,
+            facts: memory.facts.map((f) => f.text),
+            providerOrder: settings.providerOrder || undefined,
+            apiKeys: settings.apiKeys,
+            providerModels: settings.providerModels,
+            webSearch: settings.webSearchEnabled,
+            searchApiKey: settings.searchApiKey || undefined,
+          }),
+        });
+
+        if (!res.ok || !res.body) {
+          const detail = await res.text().catch(() => "");
+          let message = `Neural link failed [${res.status}]`;
+          try {
+            message = (JSON.parse(detail) as { error?: string }).error ?? message;
+          } catch {
+            /* keep default */
+          }
+          throw new Error(message);
+        }
+
+        const answeredBy = res.headers.get("X-AI-Provider");
+        const answeredModel = res.headers.get("X-AI-Model");
+        const answeredSearch = res.headers.get("X-AI-Search");
+        if (answeredBy) setLastProvider(answeredBy);
+        if (answeredModel) {
+          setStats((s) => ({ ...s, model: answeredModel }));
+        }
+        if (answeredSearch) {
+          searchLabel = `Grounded (${answeredSearch})`;
+        }
+
+        setMessages((m) => [...m, { id: assistantId, role: "assistant", content: "", at: Date.now() }]);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        let flushTimer: number | null = null;
+        const flushMessage = () => {
+          flushTimer = null;
+          setMessages((m) =>
+            m.map((msg) =>
+              msg.id === assistantId
+                ? { ...msg, content: acc, ...(sources.length > 0 ? { sources } : {}) }
+                : msg,
+            ),
+          );
+        };
+
+        const applyDelta = (delta: string) => {
+          if (!delta) return;
+          if (!ttfb) {
+            ttfb = Math.round(performance.now() - started);
+            setStats((s) => ({ ...s, responseMs: ttfb }));
+          }
+          acc += delta;
+          if (flushTimer === null) {
+            flushTimer = requestAnimationFrame(flushMessage);
+          }
+          // Start speaking as soon as the first sentence lands.
+          let sentence = nextSentence(acc, spokenUpTo);
+          while (sentence) {
+            if (voiceOn) {
+              voice.speakQueued(sentence.segment);
+              spokeAnything = true;
+            }
+            spokenUpTo = sentence.end;
+            sentence = nextSentence(acc, spokenUpTo);
+          }
+        };
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() ?? "";
+          for (const chunk of chunks) {
+            for (const line of chunk.split("\n")) {
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") continue;
+              try {
+                const evt = JSON.parse(payload) as {
+                  type?: string;
+                  delta?: string;
+                  sources?: MessageSource[];
+                  provider?: string;
+                  response?: { output_text?: string; usage?: { total_tokens?: number } };
+                };
+                if (evt.type === "response.sources" && Array.isArray(evt.sources)) {
+                  const seen = new Set(sources.map((s) => s.url));
+                  const added = evt.sources.filter((s) => s?.url && !seen.has(s.url));
+                  if (added.length > 0) {
+                    sources = [...sources, ...added];
+                    if (evt.provider) searchLabel = `Grounded (${evt.provider})`;
+                    if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+                  }
+                }
+                if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
+                if (evt.type === "response.completed") {
+                  const tokens = evt.response?.usage?.total_tokens ?? 0;
+                  if (tokens) setStats((s) => ({ ...s, tokens: s.tokens + tokens }));
+                  if (!acc && evt.response?.output_text) applyDelta(evt.response.output_text);
+                }
+              } catch {
+                /* ignore keep-alive / partial frames */
+              }
+            }
+          }
+        }
+
+        if (flushTimer !== null) cancelAnimationFrame(flushTimer);
+        const finalText = acc.trim() || "No response received.";
+        setMessages((m) =>
+          m.map((msg) =>
+            msg.id === assistantId
+              ? { ...msg, content: finalText, ...(sources.length > 0 ? { sources } : {}) }
+              : msg,
+          ),
+        );
+
+        const tail = speakableText(finalText.slice(spokenUpTo));
+        if (voiceOn && tail) {
+          if (spokeAnything) voice.speakQueued(tail);
+          else say(tail);
+        }
+
+        const total = Math.round(performance.now() - started);
+        record({ totalMs: total, ttfbMs: ttfb, ok: true });
+        setStats((s) => ({
+          ...s,
+          responseMs: ttfb || total,
+          tokens: s.tokens || Math.round(finalText.length / 3),
+          confidence: 96 + Math.random() * 3.8,
+          search: searchLabel,
+        }));
+        setSuggestions(suggestNext(text, finalText));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Neural link interrupted.";
+        record({ totalMs: Math.round(performance.now() - started), ttfbMs: ttfb, ok: false });
+        toast.error(msg);
+        setMessages((m) => {
+          const exists = m.some((x) => x.id === assistantId);
+          const line = `Neural link error: ${msg}`;
+          return exists
+            ? m.map((x) => (x.id === assistantId ? { ...x, content: line } : x))
+            : [...m, { id: assistantId, role: "assistant", content: line, at: Date.now() }];
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, messages, push, say, record, reminders, memory, voice, voiceOn, settings.assistantName, settings.userName, settings.persona, settings.personaPreset, settings.echoUser, settings.providerOrder, settings.apiKeys, settings.providerModels, settings.webSearchEnabled, settings.searchApiKey],
+  );
+
+  const regenerate = useCallback(() => {
+    if (busy) return;
+    const lastUserIdx = [...messages].map((m) => m.role).lastIndexOf("user");
+    if (lastUserIdx < 0) return;
+    const lastUser = messages[lastUserIdx]!;
+    const trimmed = messages.slice(0, lastUserIdx + 1);
+    setMessages(trimmed);
+    void submit(lastUser.content, lastUser.image, { skipUserPush: true, baseMessages: trimmed });
+  }, [busy, messages, submit]);
+
+  submitRef.current = (text: string) => void submit(text);
+
+  // Proactive: time-of-day briefing removed.
+
+  const startPush = useCallback(() => {
+    if (voice.listening) return;
+    if (!voice.micSupported) {
+      toast.error("Voice input needs Chrome, Edge or Safari.");
+      return;
+    }
+    pttBuffer.current = [];
+    void voice.startListening((text) => {
+      pttBuffer.current.push(text);
+      setInput(pttBuffer.current.join(" "));
+    });
+  }, [voice]);
+
+  const endPush = useCallback(() => {
+    if (!voice.listening) return;
+    voice.stopListening();
+    const text = pttBuffer.current.join(" ").trim();
+    pttBuffer.current = [];
+    setInput("");
+    if (text) submitRef.current(text);
+  }, [voice]);
+
+  const toggleMic = useCallback(() => {
+    if (voice.listening) {
+      if (settings.micMode === "push") {
+        endPush();
+        return;
+      }
+      voice.stopListening();
+      return;
+    }
+    if (settings.micMode === "push") {
+      startPush();
+      return;
+    }
+    if (!voice.micSupported) {
+      toast.error("Voice input needs Chrome, Edge or Safari.");
+      return;
+    }
+    void voice.startListening((text) => {
+      setInput("");
+      submitRef.current(text);
+    });
+  }, [voice, settings.micMode, startPush, endPush]);
+
+  /**
+   * Conversation mode: once the wake word lands, the mic stays open for
+   * follow-ups (no need to say "Hey Jarvis" again) until two silent windows
+   * pass or the user stops it.
+   */
+  const [convo, setConvo] = useState(false);
+  const convoRef = useRef(false);
+  convoRef.current = convo;
+  const missedRef = useRef(0);
+
+  /**
+   * Wake-word capture: opens a dictation window and submits whatever is said.
+   * Runs its own loop (instead of reusing push-to-talk, which waits for a
+   * key-up that never comes after a voice trigger).
+   */
+  const captureAfterWake = useCallback(() => {
+    if (!voice.micSupported) {
+      toast.error("Voice input needs Chrome, Edge or Safari.");
+      setConvo(false);
+      return;
+    }
+    interimRef.current = "";
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = (text: string) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      voice.stopListening();
+      setInput("");
+      const clean = text.trim();
+      interimRef.current = "";
+      if (clean) {
+        missedRef.current = 0;
+        submitRef.current(clean);
+        return;
+      }
+      // Two silent windows in a row ends conversation mode and hands the floor
+      // back to the always-on wake word listener.
+      missedRef.current += 1;
+      if (missedRef.current >= 2) {
+        missedRef.current = 0;
+        setConvo(false);
+      }
+    };
+
+    void voice.startListening((text) => finish(text));
+    // Safety net: if no final result arrives, use the interim transcript.
+    timer = setTimeout(() => finish(interimRef.current), 8000);
+  }, [voice]);
+
+  // Keeps the mic re-arming after each reply while conversation mode is live,
+  // waiting until TTS and its acoustic echo tail have fully finished.
+  useEffect(() => {
+    if (!convo) return;
+    const ttsActive =
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+    if (busy || voice.speaking || voice.listening || ttsActive) return;
+    const t = setTimeout(() => {
+      const stillSpeaking =
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window &&
+        (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+      if (convoRef.current && !stillSpeaking) captureAfterWake();
+    }, 1100);
+    return () => clearTimeout(t);
+  }, [convo, busy, voice.speaking, voice.listening, captureAfterWake]);
+
+  // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
+  const wake = useWakeWord({
+    enabled: settings.wakeWord && !booting && !convo,
+    phrase: settings.wakePhrase,
+    lang: settings.micLang,
+    paused: booting || busy || convo || voice.listening || voice.speaking || settingsOpen,
+    onError: (m) => toast.error(m),
+    onWake: (command) => {
+      missedRef.current = 0;
+      if (command) {
+        toast.success(`Wake word detected — ${command}`);
+        submitRef.current(command);
+        setConvo(true);
+        return;
+      }
+      toast.success("Listening — conversation mode on");
+      say(settings.wakeResponse || "Yes, sir?");
+      setConvo(true);
+    },
+  });
+
+  // Turning voice activation off in settings also ends conversation mode.
+  useEffect(() => {
+    if (!settings.wakeWord && convo) {
+      setConvo(false);
+      voice.stopListening();
+    }
+  }, [settings.wakeWord, convo, voice]);
+
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "");
+      if (e.key === "Escape") voice.stopSpeaking();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        setMessages([]);
+      }
+      if (typing) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (settings.micMode === "push") {
+          if (!e.repeat) startPush();
+        } else {
+          toggleMic();
+        }
+      }
+      if (e.key.toLowerCase() === "m") setNow("voiceOutput", !settings.voiceOutput);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (settings.micMode !== "push") return;
+      if (document.activeElement?.tagName === "INPUT") return;
+      if (e.code === "Space") endPush();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [toggleMic, voice, settings.micMode, settings.voiceOutput, setNow, startPush, endPush]);
+
+  const onBootDone = useCallback(() => {
+    setBooting(false);
+    if (settings.startupSound) {
+      void playStartupChime();
+    }
+    setTimeout(() => say(settings.greeting), 500);
+  }, [say, settings.greeting, settings.startupSound]);
+
+  const subtitle = "NEURAL CORE ONLINE";
+
+  // Keep the dark canvas painted while settings hydrate so there is no white flash.
+  if (!loaded) return <div className="min-h-screen bg-[oklch(0.115_0.004_260)]" />;
+
+  return (
+    <div
+      className="min-h-screen"
+      // Runs once on mount, behind the boot veil, so the console is already
+      // settled when the veil cross-fades out — no second pop-in.
+      style={{ animation: "rise-in 1.1s ease-out both" }}
+    >
+      {booting && <BootScreen onDone={onBootDone} />}
+      <LiveMode open={liveOpen} onClose={() => setLiveOpen(false)} hue={settings.orbHue} />
+      <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
+
+      <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-3 sm:px-6">
+        <Header
+          assistantName={settings.assistantName}
+          voiceOn={voiceOn}
+          onToggleVoice={() => {
+            setNow("voiceOutput", !settings.voiceOutput);
+            voice.stopSpeaking();
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
+          signedIn={signedIn}
+          accountLabel={user?.email ?? undefined}
+          onSignIn={() => setAuthOpen(true)}
+          onSignOut={() => void signOut()}
+          onLive={() => setLiveOpen(true)}
+        />
+
+        <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">
+          <div className="hidden h-full min-h-0 xl:block">
+            <LeftSidebar micActive={voice.listening} aiReady={!busy} />
+          </div>
+
+          <section className="flex shrink-0 flex-col items-center justify-center xl:h-full xl:min-h-0">
+            <div className="grid shrink-0 place-items-center scale-90 sm:scale-100">
+              <OrbLaunchRing
+                onLaunch={(_key, label, url) => {
+                  const opened = launch(url);
+                  setLaunchTarget({ label, url, id: Date.now(), ok: opened });
+                  push("assistant", `Opening ${label}.`);
+                  say(`Opening ${label}.`);
+                }}
+              >
+                <Orb
+                  state={orbState}
+                  hue={settings.orbHue}
+                  level={voice.level}
+                  speed={settings.animationSpeed}
+                  temp={settings.glowTemp}
+                  pulse={settings.pulseRate}
+                  bloom={settings.bloom}
+                />
+              </OrbLaunchRing>
+            </div>
+            <h2 className="mt-1 font-display text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+              {greeting}, <span className="text-[color:var(--neon)]">{settings.userName}</span>
+            </h2>
+            <p className="mt-1 mb-2.5 flex items-center gap-1.5 text-[0.68rem] font-medium tracking-wider text-muted-foreground uppercase">
+              <span>{subtitle}</span>
+              {settings.wakeWord && (
+                <span
+                  className={
+                    convo || wake.heard
+                      ? "text-[color:var(--neon)]"
+                      : wake.armed
+                        ? "text-foreground/80"
+                        : "text-muted-foreground/60"
+                  }
+                >
+                  ·{" "}
+                  {convo
+                    ? "conversation mode — keep talking"
+                    : wake.heard
+                      ? "wake word detected"
+                      : wake.armed
+                        ? `Say “Hey ${settings.wakePhrase}”`
+                        : "wake word standby"}
+                </span>
+              )}
+            </p>
+            <div className="mt-1 flex w-full max-w-lg flex-col items-center">
+              <FocusTimerPill
+                timers={reminders.reminders.filter((r) => r.kind === "timer")}
+                onStartTimer={(name, ms) => {
+                  void requestDesktopAlertPermission();
+                  reminders.add(name, Date.now() + ms, { kind: "timer", durationMs: ms });
+                  toast.success(`Started ${name}`);
+                }}
+                onExtendTimer={(id, addMs) => reminders.extend(id, addMs)}
+                onCancelTimer={(id) => reminders.remove(id)}
+              />
+              <ProactiveBar
+                suggestions={suggestions}
+                reminders={reminders.reminders}
+                onRun={(command) => submitRef.current(command)}
+                onDismissReminder={reminders.remove}
+              />
+            </div>
+            <p className="hidden flex-wrap items-center justify-center gap-x-2 pt-3 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:flex">
+              <span>Created by</span>
+              <span className="brand-mark text-[0.64rem]">Indus Forge</span>
+            </p>
+          </section>
+
+          <section
+            className={`flex min-h-0 min-w-0 flex-col xl:h-full ${
+              chatMinimized ? "mt-auto justify-end xl:mt-0" : "flex-1"
+            }`}
+          >
+            <ChatPanel
+              messages={messages}
+              input={input}
+              setInput={setInput}
+              onSend={() => void submit(input, pendingImage?.dataUrl)}
+              onMic={toggleMic}
+              pushToTalk={settings.micMode === "push"}
+              onMicDown={startPush}
+              onMicUp={endPush}
+              listening={voice.listening}
+              busy={busy}
+              onClearHistory={() => {
+                clearAllThreads();
+                toast.success("Conversation memory deleted.");
+              }}
+              onDeleteDay={(dayKey) => {
+                setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
+                toast.success("Session removed from conversation memory.");
+              }}
+              threads={threads}
+              activeThreadId={activeThreadId}
+              activeThreadTitle={activeThread?.title}
+              onSelectThread={selectThread}
+              onCreateThread={createThread}
+              onRenameThread={renameThread}
+              onDeleteThread={deleteThread}
+              onExportThread={exportThread}
+              minimized={chatMinimized}
+              onMinimizedChange={toggleChatMinimized}
+              webSearch={settings.webSearchEnabled}
+              onToggleWebSearch={() => setNow("webSearchEnabled", !settings.webSearchEnabled)}
+              personaPreset={settings.personaPreset}
+              onChangePersonaPreset={(id) => setNow("personaPreset", id)}
+              inputRef={inputRef}
+              attachment={pendingImage}
+              onAttach={attachImage}
+              onSpeak={(m) => voice.speak(m.content)}
+              onStopSpeak={() => voice.stopSpeaking?.()}
+              speaking={voice.speaking}
+              onRegenerate={regenerate}
+            />
+            <p className="flex flex-wrap items-center justify-center gap-x-2 pt-2 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:hidden">
+              <span>Created by</span>
+              <span className="brand-mark text-[0.64rem]">Indus Forge</span>
+            </p>
+          </section>
+        </main>
+      </div>
+
+      <SideDrawer open={leftDrawerOpen} onOpenChange={setLeftDrawerOpen} side="left" title="System Telemetry">
+        <LeftSidebar micActive={voice.listening} aiReady={!busy} />
+      </SideDrawer>
+
+      <Dialog open={authOpen} onOpenChange={setAuthOpen}>
+        <DialogContent className="border-0 bg-transparent p-0 shadow-none sm:max-w-md">
+          <DialogTitle className="sr-only">Sign in to Jarvis</DialogTitle>
+          <AuthCard
+            redirectUrl={typeof window !== "undefined" ? window.location.origin : "/"}
+            onSuccess={() => {
+              setAuthOpen(false);
+              toast.success("Signed in — cloud sync active.");
+            }}
+            onSkip={() => setAuthOpen(false)}
+            skipLabel="Continue locally without signing in"
+          />
+        </DialogContent>
+      </Dialog>
+
+      <SettingsPanel
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        settings={settings}
+        update={update}
+        dirty={dirty}
+        onSave={() => {
+          save();
+          toast.success("Settings saved.");
+        }}
+        onDiscard={() => {
+          discard();
+          toast.info("Changes discarded.");
+        }}
+        facts={memory.facts}
+        addFact={memory.addFact}
+        removeFact={memory.removeFact}
+        clearFacts={memory.clearFacts}
+        messages={messages}
+        onClearHistory={() => {
+          clearAllThreads();
+          toast.success("Conversation memory deleted.");
+        }}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        onSelectThread={selectThread}
+        onCreateThread={createThread}
+        onRenameThread={renameThread}
+        onDeleteThread={deleteThread}
+        onExportThread={exportThread}
+        lastProvider={lastProvider}
+        diagnostics={diagnostics}
+        pendingReminders={reminders.reminders.length}
+        stats={stats}
+        onDeleteDay={(dayKey) => {
+          setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
+          toast.success("Session removed from conversation memory.");
+        }}
+        onPreview={(uri) => {
+          const prev = settings.voiceURI;
+          update("voiceURI", uri);
+          setTimeout(() => {
+            voice.speak("Voice module online. Standing by for your command.");
+            void prev;
+          }, 60);
+        }}
+      />
+    </div>
+  );
+}
