@@ -42,6 +42,8 @@ import {
   handleSystemStatusCommand,
   suggestNext,
   formatDue,
+  formatReminderTime,
+  type Reminder,
   type Suggestion,
 } from "@/services/proactive";
 import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
@@ -189,6 +191,7 @@ function Index() {
   const [liveOpen, setLiveOpen] = useState(false);
   const [greeting, setGreeting] = useState("Good Day");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [firedAlerts, setFiredAlerts] = useState<Reminder[]>([]);
   const [stats, setStats] = useState<AiStats>({
     model: "Neural Core v2 · Streamed",
     responseMs: 0,
@@ -230,11 +233,12 @@ function Index() {
     const line = isTimer
       ? `${r.text} complete, ${settings.userName}.`
       : `Reminder, ${settings.userName}: ${r.text}.`;
+    setFiredAlerts((list) => [...list.filter((x) => x.id !== r.id), r]);
     push("assistant", line);
     playAlertChime();
-    sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Reminder", r.text);
+    sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Reminder", r.text, r.id);
     say(line);
-    toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`);
+    toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, { duration: 15000 });
   });
 
   const cloud = useCloudSync({
@@ -325,13 +329,43 @@ function Index() {
 
         const reminder = parseReminder(cleaned || text);
         if (reminder) {
-          void requestDesktopAlertPermission();
+          void reminders.requestPermission();
           reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
-          const reply = `Scheduled: ${reminder.text} — in ${formatDue(reminder.dueAt)}.`;
+          const whenClock = formatReminderTime(reminder.dueAt);
+          const reply = `Reminder set: **${reminder.text}** — at **${whenClock}** (in ${formatDue(reminder.dueAt)}).`;
           push("assistant", reply);
-          say(reply);
+          say(`Reminder set for ${whenClock}: ${reminder.text}.`);
           setStats((s) => ({ ...s, responseMs: 12, search: "Reminder · 0 Credits" }));
           return;
+        }
+
+        const cancelRem = /^(?:cancel|delete|remove|clear)\s+(?:all\s+)?reminders?(?:\s+#?(\d+))?$/i.exec(
+          cleaned || text,
+        );
+        if (cancelRem) {
+          const nonTimers = reminders.reminders.filter((r) => r.kind !== "timer");
+          if (cancelRem[1]) {
+            const pick = nonTimers[Number(cancelRem[1]) - 1];
+            if (!pick) {
+              const reply = `Reminder #${cancelRem[1]} not found.`;
+              push("assistant", reply);
+              return;
+            }
+            reminders.remove(pick.id);
+            const reply = `Cancelled reminder: **${pick.text}**.`;
+            push("assistant", reply);
+            say(`Cancelled reminder ${pick.text}.`);
+            return;
+          }
+          if (/\b(?:all|clear)\b/i.test(cleaned || text)) {
+            nonTimers.forEach((r) => reminders.remove(r.id));
+            const reply = nonTimers.length
+              ? `Cleared ${nonTimers.length} reminder(s).`
+              : "No pending reminders to clear.";
+            push("assistant", reply);
+            say(reply);
+            return;
+          }
         }
 
         const taskCmd = handleTaskCommand(cleaned || text);
@@ -975,6 +1009,25 @@ function Index() {
               <ProactiveBar
                 suggestions={suggestions}
                 reminders={reminders.reminders}
+                firedAlerts={firedAlerts}
+                alertPermission={reminders.permission}
+                onEnableAlerts={reminders.requestPermission}
+                onAddReminder={(label, dueAt) => {
+                  void reminders.requestPermission();
+                  reminders.add(label, dueAt, { kind: "reminder" });
+                  const whenClock = formatReminderTime(dueAt);
+                  toast.success(`Reminder set for ${whenClock}: ${label}`);
+                }}
+                onSnoozeAlert={(alert, addMs) => {
+                  setFiredAlerts((list) => list.filter((x) => x.id !== alert.id));
+                  const nextAt = Date.now() + addMs;
+                  reminders.add(alert.text, nextAt, {
+                    kind: alert.kind ?? "reminder",
+                    ...(alert.kind === "timer" ? { durationMs: addMs } : {}),
+                  });
+                  toast.info(`Snoozed "${alert.text}" until ${formatReminderTime(nextAt)}.`);
+                }}
+                onDismissAlert={(id) => setFiredAlerts((list) => list.filter((x) => x.id !== id))}
                 onRun={(command) => submitRef.current(command)}
                 onDismissReminder={reminders.remove}
               />

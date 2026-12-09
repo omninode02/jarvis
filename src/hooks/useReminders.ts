@@ -15,11 +15,16 @@ export async function requestDesktopAlertPermission() {
   }
 }
 
-export function sendDesktopAlert(title: string, body: string) {
+export function sendDesktopAlert(title: string, body: string, tag?: string) {
   if (typeof window === "undefined" || !("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
   try {
-    new Notification(title, { body, icon: "/favicon.png" });
+    new Notification(title, {
+      body,
+      icon: "/favicon.png",
+      requireInteraction: true,
+      ...(tag ? { tag } : {}),
+    });
   } catch {
     /* ignore in restricted contexts */
   }
@@ -52,10 +57,11 @@ export function playAlertChime() {
   }
 }
 
-/** Persistent reminder & focus timer scheduler — fires due items at 1s precision. */
+/** Persistent reminder & focus timer scheduler — fires due items at exact target time & catches up after sleep/backgrounding. */
 export function useReminders(onFire: (r: Reminder) => void) {
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("unsupported");
   const fireRef = useRef(onFire);
   fireRef.current = onFire;
 
@@ -66,7 +72,18 @@ export function useReminders(onFire: (r: Reminder) => void) {
     } catch {
       /* ignore */
     }
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPermission(Notification.permission);
+    }
     setLoaded(true);
+  }, []);
+
+  const requestPermission = useCallback(async () => {
+    const granted = await requestDesktopAlertPermission();
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPermission(Notification.permission);
+    }
+    return granted;
   }, []);
 
   useEffect(() => {
@@ -87,8 +104,22 @@ export function useReminders(onFire: (r: Reminder) => void) {
     };
     tick();
     const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [loaded, reminders.length]);
+    // Also schedule an exact timeout for the earliest reminder (capped at 1h so setTimeout doesn't overflow 32-bit int)
+    const nextDue = reminders.reduce((min, r) => Math.min(min, r.dueAt), Infinity);
+    const delay = Number.isFinite(nextDue) ? Math.min(Math.max(0, nextDue - Date.now()), 3_600_000) : 0;
+    const exactId = Number.isFinite(nextDue) ? setTimeout(tick, delay + 25) : null;
+    const onWake = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(id);
+      if (exactId !== null) clearTimeout(exactId);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("focus", tick);
+    };
+  }, [loaded, reminders]);
 
   const add = useCallback(
     (text: string, dueAt: number, opts?: { kind?: "reminder" | "timer"; durationMs?: number }) => {
@@ -126,5 +157,5 @@ export function useReminders(onFire: (r: Reminder) => void) {
   const remove = useCallback((id: string) => setReminders((l) => l.filter((r) => r.id !== id)), []);
   const clear = useCallback(() => setReminders([]), []);
 
-  return { reminders, add, extend, remove, clear, replaceAll, loaded };
+  return { reminders, add, extend, remove, clear, replaceAll, loaded, permission, requestPermission };
 }

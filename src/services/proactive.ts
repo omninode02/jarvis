@@ -26,43 +26,114 @@ const UNITS: Record<string, number> = {
   days: 86400000,
 };
 
-/** Parses "remind me to X in 10 minutes" / "... at 5:30 pm" into a scheduled reminder. */
+const REMINDER_HEAD_RE =
+  /^(?:remind(?:\s+me)?|reminder|set(?:\s+a)?\s+reminder|create(?:\s+a)?\s+reminder|add(?:\s+a)?\s+reminder|notify\s+me|alert\s+me|ping\s+me|wake\s+me|remember\s+to)\b/i;
+
+/** Parses natural reminders ("remind me to X in 10m", "notify me at 5:30 pm", "tomorrow at 9 am"). */
 export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | null {
   const text = raw.trim();
-  const head = /^(?:remind me|reminder|set a reminder|remember to)\b/i.test(text);
-  if (!head) return null;
+  if (!REMINDER_HEAD_RE.test(text)) return null;
 
-  const relative = /\bin\s+(\d+(?:\.\d+)?)\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs|day|days)\b/i.exec(text);
-  const absolute = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
+  const relativeHalf = /\b(?:in|after)\s+half\s+(?:an\s+)?hour\b/i.exec(text);
+  const relative = /\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs|day|days)\b/i.exec(text);
+  const isTomorrow = /\btomorrow\b/i.test(text);
+  const isToday = /\btoday\b/i.test(text);
+  const explicitDate = /\bon\s+(\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i.exec(text);
+  const noonMid = /\b(?:at\s+)?(noon|midnight)\b/i.exec(text);
+  const absolute = /\b(?:at|for)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
 
+  const now = new Date();
   let dueAt = 0;
-  if (relative) {
+
+  if (relativeHalf) {
+    dueAt = Date.now() + 30 * 60_000;
+  } else if (relative) {
     const amount = Number(relative[1]);
     const unit = UNITS[relative[2]!.toLowerCase()] ?? 60000;
-    dueAt = Date.now() + amount * unit;
-  } else if (absolute) {
-    const now = new Date();
-    let hour = Number(absolute[1]);
-    const minute = Number(absolute[2] ?? 0);
-    const suffix = absolute[3]?.toLowerCase();
-    if (suffix === "pm" && hour < 12) hour += 12;
-    if (suffix === "am" && hour === 12) hour = 0;
+    dueAt = Date.now() + Math.round(amount * unit);
+  } else if (noonMid || absolute) {
+    let hour = 0;
+    let minute = 0;
+    let suffix: string | undefined;
+
+    if (noonMid?.[1]) {
+      hour = noonMid[1].toLowerCase() === "noon" ? 12 : 0;
+      minute = 0;
+      suffix = hour === 12 ? "pm" : "am";
+    } else if (absolute) {
+      hour = Number(absolute[1]);
+      minute = Number(absolute[2] ?? 0);
+      suffix = absolute[3]?.toLowerCase();
+      if (hour > 23 || minute > 59) return null;
+      if (suffix === "pm" && hour < 12) hour += 12;
+      if (suffix === "am" && hour === 12) hour = 0;
+    }
+
     const target = new Date(now);
+    if (explicitDate?.[1]) {
+      const parsedDate = Date.parse(`${explicitDate[1]} ${now.getFullYear()}`);
+      if (!Number.isNaN(parsedDate)) {
+        const d = new Date(parsedDate);
+        target.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+      }
+    } else if (isTomorrow) {
+      target.setDate(target.getDate() + 1);
+    }
+
     target.setHours(hour, minute, 0, 0);
-    if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1);
+
+    // If user typed e.g. "at 3" without am/pm at 1:17 PM, prefer 3:00 PM today over 3:00 AM tomorrow.
+    if (!suffix && !isTomorrow && !explicitDate && hour >= 1 && hour <= 11 && target.getTime() <= now.getTime()) {
+      const pmCandidate = new Date(target);
+      pmCandidate.setHours(hour + 12, minute, 0, 0);
+      if (pmCandidate.getTime() > now.getTime()) {
+        target.setHours(hour + 12, minute, 0, 0);
+      }
+    }
+
+    if (!isToday && !isTomorrow && !explicitDate && target.getTime() <= now.getTime()) {
+      target.setDate(target.getDate() + 1);
+    }
     dueAt = target.getTime();
   } else {
     return null;
   }
 
   const task = text
-    .replace(/^(?:remind me|reminder|set a reminder|remember to)\b/i, "")
-    .replace(/^\s*(?:to|that)\b/i, "")
-    .replace(/\bin\s+\d+(?:\.\d+)?\s*\w+\b/i, "")
-    .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i, "")
+    .replace(REMINDER_HEAD_RE, "")
+    .replace(/\b(?:in|after)\s+half\s+(?:an\s+)?hour\b/i, "")
+    .replace(/\b(?:in|after)\s+\d+(?:\.\d+)?\s*(?:second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs|day|days)\b/i, "")
+    .replace(/\bon\s+(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i, "")
+    .replace(/\b(?:at\s+)?(?:noon|midnight)\b/i, "")
+    .replace(/\b(?:at|for)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i, "")
+    .replace(/\b(?:tomorrow|today)\b/gi, "")
+    .replace(/^\s*(?:me\s+)?(?:to|that|about|for)\b\s*/i, "")
+    .replace(/\s+(?:to|that|about|for)\s*$/i, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[,.\-:\s]+|[,.\-:\s]+$/g, "")
     .trim();
 
   return { text: task || "your reminder", dueAt };
+}
+
+/** Formats a timestamp as a concise human clock string ("2:30 PM" or "Tomorrow, 9:00 AM"). */
+export function formatReminderTime(dueAt: number, now = Date.now()): string {
+  const target = new Date(dueAt);
+  const cur = new Date(now);
+  const timeStr = target.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const sameDay =
+    target.getFullYear() === cur.getFullYear() &&
+    target.getMonth() === cur.getMonth() &&
+    target.getDate() === cur.getDate();
+  if (sameDay) return timeStr;
+  const tom = new Date(cur);
+  tom.setDate(cur.getDate() + 1);
+  const isTomorrow =
+    target.getFullYear() === tom.getFullYear() &&
+    target.getMonth() === tom.getMonth() &&
+    target.getDate() === tom.getDate();
+  if (isTomorrow) return `Tomorrow, ${timeStr}`;
+  return `${target.toLocaleDateString([], { month: "short", day: "numeric" })}, ${timeStr}`;
 }
 
 /** Parses "start pomodoro", "focus 25m", "short break", or "timer for 10 minutes". */
