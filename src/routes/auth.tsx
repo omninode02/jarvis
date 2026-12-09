@@ -46,7 +46,7 @@ function AuthPage() {
     }
     void navigate({ to: "/", replace: true });
   };
-  const { signedIn, ready } = useAuth();
+  const { signedIn, ready, authError, clearAuthError } = useAuth();
 
   useEffect(() => {
     if (ready && signedIn) goBack();
@@ -62,8 +62,15 @@ function AuthPage() {
 
         <AuthCard
           redirectUrl={typeof window !== "undefined" ? returnTo() : "/"}
-          onSuccess={goBack}
-          onSkip={() => void navigate({ to: "/" })}
+          initialError={authError}
+          onSuccess={() => {
+            clearAuthError();
+            goBack();
+          }}
+          onSkip={() => {
+            clearAuthError();
+            void navigate({ to: "/" });
+          }}
           skipLabel="Back to Jarvis (continue as guest)"
         />
 

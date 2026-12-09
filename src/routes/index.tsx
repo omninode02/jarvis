@@ -167,7 +167,7 @@ function nextSentence(text: string, from: number) {
 
 function Index() {
   const navigate = useNavigate();
-  const { user, signedIn } = useAuth();
+  const { user, signedIn, authError, clearAuthError } = useAuth();
   const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
   const memory = useMemory();
   /** Latest interim transcript — used as a fallback when wake-word capture times out. */
@@ -306,9 +306,18 @@ function Index() {
   });
 
   const signOut = useCallback(async () => {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+    }
     toast.success("Signed out. Local session retained on this device.");
   }, []);
+
+  useEffect(() => {
+    if (!authError) return;
+    setAuthOpen(true);
+  }, [authError]);
 
   useEffect(() => setGreeting(greetingFor(new Date())), []);
 
@@ -1329,16 +1338,27 @@ function Index() {
         <LeftSidebar micActive={voice.listening} aiReady={!busy} />
       </SideDrawer>
 
-      <Dialog open={authOpen} onOpenChange={setAuthOpen}>
+      <Dialog
+        open={authOpen}
+        onOpenChange={(open) => {
+          setAuthOpen(open);
+          if (!open) clearAuthError();
+        }}
+      >
         <DialogContent className="border-0 bg-transparent p-0 shadow-none sm:max-w-md">
           <DialogTitle className="sr-only">Sign in to Jarvis</DialogTitle>
           <AuthCard
             redirectUrl={typeof window !== "undefined" ? window.location.origin : "/"}
+            initialError={authError}
             onSuccess={() => {
+              clearAuthError();
               setAuthOpen(false);
               toast.success("Signed in — cloud sync active.");
             }}
-            onSkip={() => setAuthOpen(false)}
+            onSkip={() => {
+              clearAuthError();
+              setAuthOpen(false);
+            }}
             skipLabel="Continue locally without signing in"
           />
         </DialogContent>

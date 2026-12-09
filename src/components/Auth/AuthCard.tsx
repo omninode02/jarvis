@@ -11,27 +11,42 @@ type Props = {
   onSuccess: () => void;
   onSkip?: () => void;
   skipLabel?: string;
+  initialError?: string | null | undefined;
 };
 
-/** Map raw auth failures to plain-language guidance. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Map raw auth failures to plain-language actionable guidance. */
 function friendlyAuthError(raw: string, mode: Mode): string {
   const msg = raw.toLowerCase();
+  if (msg.includes("missing oauth secret") || msg.includes("unsupported provider")) {
+    return "Google OAuth isn't configured on Supabase yet (missing Client ID/Secret after leaving Lovable). Use Email + Password or Magic link below.";
+  }
+  if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
+    return "Auth redirect URL mismatch — add your Vercel URL in Supabase Dashboard -> Auth -> URL Configuration, or sign in with Email + Password here.";
+  }
+  if (msg.includes("signups not allowed for otp") || msg.includes("otp_disabled")) {
+    return "No account found for that email with Magic link. Switch to the Create tab first, or use Email + Password.";
+  }
   if (msg.includes("invalid login credentials")) {
     return mode === "signin"
-      ? "Email and password don't match. Try Create account or Magic link."
+      ? "Email and password don't match. Check them, or try Forgot? / Magic link."
       : "Email and password don't match. Try signing in instead.";
   }
   if (msg.includes("already registered") || msg.includes("already been registered")) {
-    return "An account already exists with this email — sign in instead.";
+    return "An account already exists with this email — switch to Sign in.";
   }
-  if (msg.includes("not confirmed") || msg.includes("confirm")) {
-    return "Check your email — click the confirmation link first, then sign in.";
+  if (msg.includes("not confirmed") || msg.includes("email_not_confirmed")) {
+    return "Your email isn't confirmed yet — open the link in your inbox or resend it below.";
   }
-  if (msg.includes("rate limit") || msg.includes("too many")) {
-    return "Too many attempts. Wait a minute, then try again.";
+  if (msg.includes("rate limit") || msg.includes("too many") || msg.includes("security purposes")) {
+    return "Too many email/auth requests. Wait a minute and try again.";
   }
-  if (msg.includes("at least")) {
+  if (msg.includes("at least") || msg.includes("weak")) {
     return "Password too short — use at least 6 characters.";
+  }
+  if (msg.includes("failed to fetch") || msg.includes("networkerror")) {
+    return "Network error reaching authentication server. Check your internet connection.";
   }
   return raw || "Authentication failed.";
 }
@@ -59,42 +74,84 @@ function GoogleIcon() {
   );
 }
 
-/** Clean Obsidian-glass auth card supporting Google OAuth, email/password, and 1-field magic links. */
-export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue as guest" }: Props) {
+/** Clean Obsidian-glass auth card supporting Google OAuth, email/password, confirmation resend, and magic links. */
+export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue as guest", initialError }: Props) {
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [isLocalhost, setIsLocalhost] = useState(false);
+  const [error, setError] = useState<string | null>(initialError ?? null);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [googleStatus, setGoogleStatus] = useState<"checking" | "ready" | "unconfigured">("checking");
 
   useEffect(() => {
-    const h = window.location.hostname;
-    setIsLocalhost(h === "localhost" || h === "127.0.0.1");
-  }, []);
+    if (initialError) setError(friendlyAuthError(initialError, "signin"));
+  }, [initialError]);
+
+  useEffect(() => {
+    const host = window.location.hostname;
+    if (/(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
+      setGoogleStatus("ready");
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
+        });
+        if (!active) return;
+        if (oauthErr || !data?.url) {
+          setGoogleStatus("unconfigured");
+          return;
+        }
+        const probe = await fetch(data.url, { redirect: "manual" });
+        if (!active) return;
+        if (probe.type === "opaqueredirect" || probe.status === 0 || (probe.status >= 300 && probe.status < 400)) {
+          setGoogleStatus("ready");
+        } else if (!probe.ok) {
+          setGoogleStatus("unconfigured");
+        } else {
+          setGoogleStatus("ready");
+        }
+      } catch {
+        if (active) setGoogleStatus("ready");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [redirectUrl]);
 
   const switchMode = (nextMode: Mode) => {
     setMode(nextMode);
     setError(null);
     setNotice(null);
+    setUnconfirmedEmail(null);
   };
 
   const submit = async () => {
     const addr = email.trim();
-    if (!addr) {
-      setError("Enter your email address.");
+    if (!EMAIL_RE.test(addr)) {
+      setError("Enter a valid email address.");
       return;
     }
     if (mode !== "magic" && !password) {
       setError("Enter your password.");
       return;
     }
+    if (mode === "signup" && password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
 
     setBusy(true);
     setError(null);
     setNotice(null);
+    setUnconfirmedEmail(null);
     try {
       if (mode === "magic") {
         const { error: otpErr } = await supabase.auth.signInWithOtp({
@@ -102,7 +159,7 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
           options: { emailRedirectTo: redirectUrl },
         });
         if (otpErr) throw otpErr;
-        setNotice(`Sign-in link sent to ${addr}. Check your inbox.`);
+        setNotice(`Sign-in link sent to ${addr}. Open your email on this device to sign in.`);
         toast.success("Magic link sent — check your email.");
         return;
       }
@@ -115,7 +172,7 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
         });
         if (upErr) throw upErr;
         if (!data.session) {
-          setNotice(`Confirmation link sent to ${addr}. Open it to finish signing in.`);
+          setNotice(`Confirmation link sent to ${addr}. Open it to activate your account, then sign in.`);
           toast.success("Check your email to confirm your account.");
           return;
         }
@@ -129,7 +186,11 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
 
       onSuccess();
     } catch (err) {
-      const msg = friendlyAuthError(err instanceof Error ? err.message : "Authentication failed.", mode);
+      const raw = err instanceof Error ? err.message : "Authentication failed.";
+      if (/not confirmed|email_not_confirmed/i.test(raw)) {
+        setUnconfirmedEmail(addr);
+      }
+      const msg = friendlyAuthError(raw, mode);
       setError(msg);
       toast.error(msg);
     } finally {
@@ -137,11 +198,34 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
     }
   };
 
-  const google = async () => {
+  const resendConfirmation = async () => {
+    const addr = (unconfirmedEmail ?? email).trim();
+    if (!EMAIL_RE.test(addr)) return;
     setBusy(true);
     setError(null);
+    try {
+      const { error: resErr } = await supabase.auth.resend({
+        type: "signup",
+        email: addr,
+        options: { emailRedirectTo: redirectUrl },
+      });
+      if (resErr) throw resErr;
+      setNotice(`Verification link re-sent to ${addr}. Check your inbox (and spam folder).`);
+      toast.success("Confirmation email resent.");
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "Failed to resend confirmation email.";
+      setError(friendlyAuthError(raw, mode));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const google = async () => {
+    setError(null);
+    setUnconfirmedEmail(null);
     const host = window.location.hostname;
     if (/(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
+      setBusy(true);
       const result = await lovable.auth.signInWithOAuth("google", {
         redirect_uri: redirectUrl,
       });
@@ -156,27 +240,52 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
       return;
     }
 
+    if (googleStatus === "unconfigured") {
+      setError(
+        "Google OAuth isn't configured on Supabase yet (missing Client ID/Secret). Use Email + Password or Magic link below, or enable Google Provider in Supabase Auth Settings.",
+      );
+      toast.info("Use Email + Password or Magic link below.");
+      return;
+    }
+
+    setBusy(true);
     const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: redirectUrl },
+      options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
     });
     if (oauthErr) {
       setBusy(false);
-      const raw = oauthErr.message || "";
-      const friendly =
-        /not enabled|provider/i.test(raw)
-          ? "Google sign-in is not enabled on Supabase yet. Use Email + Password or Magic link below."
-          : isLocalhost
-            ? `Google sign-in unavailable on localhost (${raw || "redirect not configured"}). Use Email + Password or Magic link below.`
-            : friendlyAuthError(raw, mode);
-      setError(friendly);
+      const msg = friendlyAuthError(oauthErr.message || "", mode);
+      setError(msg);
       toast.error("Use Email + Password or Magic link below.");
       return;
     }
     if (!data?.url) {
       setBusy(false);
       onSuccess();
+      return;
     }
+    try {
+      const probe = await fetch(data.url, { redirect: "manual" });
+      if (probe.type !== "opaqueredirect" && probe.status !== 0 && !probe.ok) {
+        const bodyText = await probe.text().catch(() => "");
+        let detail = bodyText;
+        try {
+          detail = (JSON.parse(bodyText) as { msg?: string; error_description?: string }).msg || detail;
+        } catch {
+          /* keep raw */
+        }
+        setGoogleStatus("unconfigured");
+        setBusy(false);
+        const msg = friendlyAuthError(detail, mode);
+        setError(msg);
+        toast.error("Google OAuth needs Supabase setup — use Email below.");
+        return;
+      }
+    } catch {
+      /* proceed with browser redirect */
+    }
+    window.location.href = data.url;
   };
 
   const forgot = async () => {
@@ -243,9 +352,9 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
           >
             <GoogleIcon />
             <span>Continue with Google</span>
-            {isLocalhost && (
-              <span className="rounded-full border border-border bg-white/[0.05] px-2 py-0.5 font-mono text-[0.58rem] text-muted-foreground">
-                Hosted only
+            {googleStatus === "unconfigured" && (
+              <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[0.58rem] text-amber-200">
+                Setup needed
               </span>
             )}
           </button>
@@ -332,12 +441,22 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
             )}
 
             {error && (
-              <p
+              <div
                 role="alert"
-                className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
+                className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
               >
-                {error}
-              </p>
+                <p>{error}</p>
+                {unconfirmedEmail && (
+                  <button
+                    type="button"
+                    onClick={() => void resendConfirmation()}
+                    disabled={busy}
+                    className="rounded-lg border border-white/15 bg-black/30 px-2.5 py-1 text-[0.68rem] font-medium text-foreground transition hover:bg-black/50"
+                  >
+                    Resend confirmation email
+                  </button>
+                )}
+              </div>
             )}
 
             <button
