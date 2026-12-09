@@ -49,9 +49,17 @@ export function ProactiveBar({
   useEffect(() => {
     if (nonTimers.length === 0) return;
     setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 15_000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [nonTimers.length]);
+
+  const submitQuickOffset = (offsetMs: number) => {
+    const clean = title.trim();
+    if (!clean || !onAddReminder) return;
+    onAddReminder(clean, Date.now() + offsetMs);
+    setTitle("");
+    setAdding(false);
+  };
 
   const submitQuickReminder = () => {
     const clean = title.trim();
@@ -127,43 +135,69 @@ export function ProactiveBar({
               Enable desktop alerts
             </button>
           )}
+          {nonTimers.length > 0 && alertPermission === "denied" && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-destructive/35 bg-destructive/10 px-2.5 py-0.5 text-[0.62rem] text-destructive">
+              Desktop notifications blocked in browser settings (in-app alert + sound active)
+            </span>
+          )}
         </div>
       )}
 
       {adding && onAddReminder && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] p-2 backdrop-blur-md">
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                submitQuickReminder();
-              }
-            }}
-            placeholder="Reminder (e.g. Drink water)"
-            aria-label="Reminder description"
-            className="min-w-0 flex-1 rounded-lg border border-border bg-black/40 px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:border-[color:var(--neon)]/60 focus:outline-none"
-          />
-          <label className="flex items-center gap-1 rounded-lg border border-border bg-black/40 px-2 py-1 text-xs text-foreground">
-            <Clock className="size-3 text-muted-foreground" />
+        <div className="space-y-1.5 rounded-xl border border-white/15 bg-white/[0.04] p-2 backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-1.5">
             <input
-              type="time"
-              value={timeStr}
-              onChange={(e) => setTimeStr(e.target.value)}
-              aria-label="Reminder time"
-              className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  submitQuickReminder();
+                }
+              }}
+              placeholder="Reminder (e.g. Drink water)"
+              aria-label="Reminder description"
+              className="min-w-0 flex-1 rounded-lg border border-border bg-black/40 px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:border-[color:var(--neon)]/60 focus:outline-none"
             />
-          </label>
-          <button
-            type="button"
-            onClick={submitQuickReminder}
-            disabled={!title.trim()}
-            className="rounded-lg bg-[color:var(--neon)] px-2.5 py-1 text-xs font-medium text-black transition hover:opacity-90 disabled:opacity-40"
-          >
-            Set
-          </button>
+            <label className="flex items-center gap-1 rounded-lg border border-border bg-black/40 px-2 py-1 text-xs text-foreground">
+              <Clock className="size-3 text-muted-foreground" />
+              <input
+                type="time"
+                value={timeStr}
+                onChange={(e) => setTimeStr(e.target.value)}
+                aria-label="Reminder time"
+                className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={submitQuickReminder}
+              disabled={!title.trim()}
+              className="rounded-lg bg-[color:var(--neon)] px-2.5 py-1 text-xs font-medium text-black transition hover:opacity-90 disabled:opacity-40"
+            >
+              Set
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[0.6rem] text-muted-foreground">Quick:</span>
+            {[
+              { label: "+1m", ms: 60_000 },
+              { label: "+5m", ms: 5 * 60_000 },
+              { label: "+15m", ms: 15 * 60_000 },
+              { label: "+1h", ms: 3_600_000 },
+            ].map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                disabled={!title.trim()}
+                onClick={() => submitQuickOffset(q.ms)}
+                className="rounded-md border border-border bg-white/[0.03] px-1.5 py-0.5 font-mono text-[0.6rem] text-muted-foreground transition hover:border-[color:var(--neon)]/50 hover:text-foreground disabled:opacity-40"
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -191,8 +225,8 @@ export function ProactiveBar({
         >
           <BellRing className="size-3 shrink-0 text-[color:var(--neon)]" />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground">{r.text}</span>
-          <span className="shrink-0 font-mono text-[0.62rem] text-muted-foreground">
-            {formatReminderTime(r.dueAt, now)} · in {formatDue(r.dueAt)}
+          <span className="shrink-0 font-mono text-[0.62rem] text-muted-foreground tabular-nums">
+            {formatReminderTime(r.dueAt, now)} · in {formatDue(r.dueAt, now)}
           </span>
           <button onClick={() => onDismissReminder(r.id)} aria-label="Dismiss reminder">
             <X className="size-3 text-muted-foreground hover:text-destructive" />

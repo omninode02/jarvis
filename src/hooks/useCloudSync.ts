@@ -41,7 +41,10 @@ export function useCloudSync({
   const [conversationId, setConversationId] = useState<string | null>(null);
   const hydratedFor = useRef<string | null>(null);
 
-  // Pull the cloud copy once per sign-in.
+  const remindersRef = useRef(reminders);
+  remindersRef.current = reminders;
+
+  // Pull the cloud copy once per sign-in, merging with any local pending reminders.
   useEffect(() => {
     if (!user || !localReady) {
       if (!user) {
@@ -66,7 +69,12 @@ export function useCloudSync({
       setConversationId(convo);
       if (cloudSettings) applySettings(cloudSettings);
       if (cloudMessages.length > 0) setMessages(cloudMessages);
-      if (cloudReminders.length > 0) setReminders(cloudReminders);
+      if (cloudReminders.length > 0) {
+        const byId = new Map<string, Reminder>();
+        for (const r of cloudReminders) byId.set(r.id, { kind: "reminder", ...r });
+        for (const r of remindersRef.current) byId.set(r.id, r);
+        setReminders(Array.from(byId.values()));
+      }
       setHydrated(true);
     })();
 

@@ -9,6 +9,7 @@ const {
   Tray,
   Menu,
   nativeImage,
+  Notification,
 } = require("electron");
 const path = require("path");
 
@@ -278,6 +279,21 @@ ipcMain.on("quit-app", () => {
   app.quit();
 });
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
+ipcMain.on("show-notification", (_e, payload) => {
+  try {
+    if (!Notification.isSupported()) return;
+    const title = typeof payload?.title === "string" ? payload.title : "J.A.R.V.I.S.";
+    const body = typeof payload?.body === "string" ? payload.body : "";
+    new Notification({
+      title,
+      body,
+      icon: path.join(__dirname, "icon.png"),
+      urgency: "critical",
+    }).show();
+  } catch {
+    /* ignore */
+  }
+});
 ipcMain.on("set-voice-shortcut", (_e, accel) => registerVoiceShortcut(accel));
 ipcMain.on("set-popout-on-exit", (_e, on) => {
   popoutOnExit = !!on;

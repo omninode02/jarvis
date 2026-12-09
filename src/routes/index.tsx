@@ -296,6 +296,23 @@ function Index() {
     toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, { duration: 15000 });
   });
 
+  // Blink browser tab title when any reminder/timer alert awaits acknowledgement.
+  useEffect(() => {
+    if (firedAlerts.length === 0) return;
+    const prevTitle = document.title;
+    const msg = `🔔 ${firedAlerts[0]!.text} · J.A.R.V.I.S.`;
+    let toggle = false;
+    document.title = msg;
+    const id = setInterval(() => {
+      toggle = !toggle;
+      document.title = toggle ? prevTitle : msg;
+    }, 1000);
+    return () => {
+      clearInterval(id);
+      document.title = prevTitle;
+    };
+  }, [firedAlerts]);
+
   const cloud = useCloudSync({
     user,
     localReady: loaded && historyLoaded,

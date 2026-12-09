@@ -16,8 +16,14 @@ export async function requestDesktopAlertPermission() {
 }
 
 export function sendDesktopAlert(title: string, body: string, tag?: string) {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
+  if (typeof window === "undefined") return;
+  const desktop = (
+    window as unknown as { jarvisDesktop?: { showNotification?: (t: string, b: string) => void } }
+  ).jarvisDesktop;
+  if (desktop?.showNotification) {
+    desktop.showNotification(title, body);
+  }
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
     new Notification(title, {
       body,
@@ -30,45 +36,61 @@ export function sendDesktopAlert(title: string, body: string, tag?: string) {
   }
 }
 
-/** Soft two-tone completion chime using WebAudio (no external audio asset needed). */
+/** Three-tone completion chime using WebAudio with automatic AudioContext resume. */
 export function playAlertChime() {
   if (typeof window === "undefined") return;
   try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const Ctx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
-    const now = ctx.currentTime;
-    [587.33, 880].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.36);
-    });
-    setTimeout(() => void ctx.close().catch(() => {}), 900);
+    const play = () => {
+      const now = ctx.currentTime;
+      [587.33, 880, 1174.66].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.14 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.42);
+      });
+      setTimeout(() => void ctx.close().catch(() => {}), 1200);
+    };
+    if (ctx.state === "suspended") {
+      void ctx.resume().then(play).catch(() => void ctx.close().catch(() => {}));
+    } else {
+      play();
+    }
   } catch {
     /* ignore */
   }
 }
 
-/** Persistent reminder & focus timer scheduler — fires due items at exact target time & catches up after sleep/backgrounding. */
+/** Persistent reminder & focus timer scheduler — fires side-effects cleanly outside state updaters. */
 export function useReminders(onFire: (r: Reminder) => void) {
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("unsupported");
   const fireRef = useRef(onFire);
   fireRef.current = onFire;
+  const remindersRef = useRef<Reminder[]>([]);
+  remindersRef.current = reminders;
+  const firedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) setReminders((JSON.parse(raw) as Reminder[]).filter((r) => !r.fired));
+      if (raw) {
+        const parsed = (JSON.parse(raw) as Reminder[]).filter((r) => !r.fired);
+        remindersRef.current = parsed;
+        setReminders(parsed);
+      }
     } catch {
       /* ignore */
     }
@@ -88,23 +110,36 @@ export function useReminders(onFire: (r: Reminder) => void) {
 
   useEffect(() => {
     if (!loaded) return;
-    localStorage.setItem(KEY, JSON.stringify(reminders));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(reminders));
+    } catch {
+      /* ignore quota */
+    }
   }, [reminders, loaded]);
 
   useEffect(() => {
     if (!loaded || reminders.length === 0) return;
+
     const tick = () => {
       const now = Date.now();
-      setReminders((list) => {
-        const due = list.filter((r) => !r.fired && r.dueAt <= now);
-        if (due.length === 0) return list;
-        due.forEach((r) => fireRef.current(r));
-        return list.filter((r) => !due.includes(r));
+      const due = remindersRef.current.filter(
+        (r) => !r.fired && r.dueAt <= now && !firedIdsRef.current.has(r.id),
+      );
+      if (due.length === 0) return;
+
+      due.forEach((r) => firedIdsRef.current.add(r.id));
+      setReminders((list) => list.filter((r) => !firedIdsRef.current.has(r.id)));
+      due.forEach((r) => {
+        try {
+          fireRef.current(r);
+        } catch {
+          /* isolate handler failures */
+        }
       });
     };
+
     tick();
     const id = setInterval(tick, 1000);
-    // Also schedule an exact timeout for the earliest reminder (capped at 1h so setTimeout doesn't overflow 32-bit int)
     const nextDue = reminders.reduce((min, r) => Math.min(min, r.dueAt), Infinity);
     const delay = Number.isFinite(nextDue) ? Math.min(Math.max(0, nextDue - Date.now()), 3_600_000) : 0;
     const exactId = Number.isFinite(nextDue) ? setTimeout(tick, delay + 25) : null;
@@ -150,11 +185,17 @@ export function useReminders(onFire: (r: Reminder) => void) {
   }, []);
 
   const replaceAll = useCallback(
-    (list: Reminder[]) => setReminders([...list].sort((a, b) => a.dueAt - b.dueAt)),
+    (list: Reminder[]) =>
+      setReminders(
+        [...list].filter((r) => !firedIdsRef.current.has(r.id)).sort((a, b) => a.dueAt - b.dueAt),
+      ),
     [],
   );
 
-  const remove = useCallback((id: string) => setReminders((l) => l.filter((r) => r.id !== id)), []);
+  const remove = useCallback((id: string) => {
+    firedIdsRef.current.delete(id);
+    setReminders((l) => l.filter((r) => r.id !== id));
+  }, []);
   const clear = useCallback(() => setReminders([]), []);
 
   return { reminders, add, extend, remove, clear, replaceAll, loaded, permission, requestPermission };

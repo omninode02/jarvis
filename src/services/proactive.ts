@@ -10,37 +10,50 @@ export type Reminder = {
 export type Suggestion = { label: string; command: string };
 
 const UNITS: Record<string, number> = {
-  second: 1000,
-  seconds: 1000,
+  s: 1000,
   sec: 1000,
   secs: 1000,
-  minute: 60000,
-  minutes: 60000,
+  second: 1000,
+  seconds: 1000,
+  m: 60000,
   min: 60000,
   mins: 60000,
-  hour: 3600000,
-  hours: 3600000,
+  minute: 60000,
+  minutes: 60000,
+  h: 3600000,
   hr: 3600000,
   hrs: 3600000,
+  hour: 3600000,
+  hours: 3600000,
+  d: 86400000,
   day: 86400000,
   days: 86400000,
 };
 
 const REMINDER_HEAD_RE =
-  /^(?:remind(?:\s+me)?|reminder|set(?:\s+a)?\s+reminder|create(?:\s+a)?\s+reminder|add(?:\s+a)?\s+reminder|notify\s+me|alert\s+me|ping\s+me|wake\s+me|remember\s+to)\b/i;
+  /^(?:remind(?:\s+me)?|reminder|set(?:\s+a)?\s+(?:reminder|alarm)|create(?:\s+a)?\s+(?:reminder|alarm)|add(?:\s+a)?\s+(?:reminder|alarm)|notify\s+me|alert\s+me|ping\s+me|wake\s+me(?:\s+up)?|alarm(?:\s+for)?|remember\s+to)\b/i;
 
-/** Parses natural reminders ("remind me to X in 10m", "notify me at 5:30 pm", "tomorrow at 9 am"). */
+const REL_UNIT_RE =
+  /\b(?:(?:in|after|for)\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i;
+
+/** Parses natural reminders ("remind me to X in 10m", "notify me at 5:30 pm", "for 5 min", "tomorrow at 9 am"). */
 export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | null {
-  const text = raw.trim();
-  if (!REMINDER_HEAD_RE.test(text)) return null;
+  const rawTrim = raw.trim();
+  if (!REMINDER_HEAD_RE.test(rawTrim)) return null;
 
-  const relativeHalf = /\b(?:in|after)\s+half\s+(?:an\s+)?hour\b/i.exec(text);
-  const relative = /\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs|day|days)\b/i.exec(text);
+  // Normalize "a.m." / "p.m." -> "am" / "pm"
+  const text = rawTrim.replace(/\b([ap])\.m\.?/gi, (_, ap: string) => ap.toLowerCase() + "m");
+
+  const relativeHalf = /\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/i.exec(text);
+  const relative = REL_UNIT_RE.exec(text);
   const isTomorrow = /\btomorrow\b/i.test(text);
   const isToday = /\btoday\b/i.test(text);
   const explicitDate = /\bon\s+(\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i.exec(text);
-  const noonMid = /\b(?:at\s+)?(noon|midnight)\b/i.exec(text);
-  const absolute = /\b(?:at|for)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
+  const noonMid = /\b(?:(?:at|for|by)\s+)?(noon|midnight)\b/i.exec(text);
+  const absoluteWithPrep = /\b(?:at|for|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
+  const absoluteMeridiem = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(text);
+  const absoluteClock = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text);
+  const absolute = absoluteWithPrep || absoluteMeridiem || absoluteClock;
 
   const now = new Date();
   let dueAt = 0;
@@ -50,6 +63,7 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
   } else if (relative) {
     const amount = Number(relative[1]);
     const unit = UNITS[relative[2]!.toLowerCase()] ?? 60000;
+    if (!Number.isFinite(amount) || amount <= 0) return null;
     dueAt = Date.now() + Math.round(amount * unit);
   } else if (noonMid || absolute) {
     let hour = 0;
@@ -101,11 +115,13 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
 
   const task = text
     .replace(REMINDER_HEAD_RE, "")
-    .replace(/\b(?:in|after)\s+half\s+(?:an\s+)?hour\b/i, "")
-    .replace(/\b(?:in|after)\s+\d+(?:\.\d+)?\s*(?:second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs|day|days)\b/i, "")
+    .replace(/\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/i, "")
+    .replace(REL_UNIT_RE, "")
     .replace(/\bon\s+(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i, "")
-    .replace(/\b(?:at\s+)?(?:noon|midnight)\b/i, "")
-    .replace(/\b(?:at|for)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i, "")
+    .replace(/\b(?:(?:at|for|by)\s+)?(?:noon|midnight)\b/i, "")
+    .replace(/\b(?:at|for|by)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i, "")
+    .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, "")
+    .replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/, "")
     .replace(/\b(?:tomorrow|today)\b/gi, "")
     .replace(/^\s*(?:me\s+)?(?:to|that|about|for)\b\s*/i, "")
     .replace(/\s+(?:to|that|about|for)\s*$/i, "")
@@ -174,14 +190,17 @@ export function formatCountdown(dueAt: number, now = Date.now()): string {
   return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
-export function formatDue(dueAt: number) {
-  const ms = dueAt - Date.now();
+export function formatDue(dueAt: number, now = Date.now()) {
+  const ms = dueAt - now;
   if (ms <= 0) return "now";
-  const mins = Math.round(ms / 60000);
-  if (mins < 1) return `${Math.round(ms / 1000)}s`;
-  if (mins < 60) return `${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  return `${hrs}h ${mins % 60}m`;
+  const totalSec = Math.ceil(ms / 1000);
+  if (totalSec < 60) return `${totalSec}s`;
+  const totalMin = Math.floor(totalSec / 60);
+  const remSec = totalSec % 60;
+  if (totalMin < 5 && remSec > 0) return `${totalMin}m ${remSec}s`;
+  if (totalMin < 60) return `${Math.round(totalSec / 60)}m`;
+  const hrs = Math.floor(totalMin / 60);
+  return `${hrs}h ${totalMin % 60}m`;
 }
 
 const TOPIC_SUGGESTIONS: Array<{ test: RegExp; items: Suggestion[] }> = [
