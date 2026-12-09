@@ -50,12 +50,12 @@ export function Header({
           <button
             type="button"
             onClick={onOpenLeftDrawer}
-            title="System telemetry"
-            aria-label="Open system telemetry"
+            title="Live Diagnostics"
+            aria-label="Open live diagnostics"
             className={`${pillBtn} xl:hidden`}
           >
             <PanelLeft className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden sm:inline">Telemetry</span>
+            <span className="hidden sm:inline">Diagnostics</span>
           </button>
         )}
         <div className="min-w-0 pl-1">

@@ -1187,7 +1187,12 @@ function Index() {
 
         <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">
           <div className="hidden h-full min-h-0 xl:block">
-            <LeftSidebar micActive={voice.listening} aiReady={!busy} />
+            <LeftSidebar
+              diag={diagnostics}
+              facts={memory.facts.length}
+              pending={reminders.reminders.length}
+              stats={stats}
+            />
           </div>
 
           <section className="flex shrink-0 flex-col items-center justify-center xl:h-full xl:min-h-0">
@@ -1334,8 +1339,13 @@ function Index() {
         </main>
       </div>
 
-      <SideDrawer open={leftDrawerOpen} onOpenChange={setLeftDrawerOpen} side="left" title="System Telemetry">
-        <LeftSidebar micActive={voice.listening} aiReady={!busy} />
+      <SideDrawer open={leftDrawerOpen} onOpenChange={setLeftDrawerOpen} side="left" title="Live Diagnostics">
+        <LeftSidebar
+          diag={diagnostics}
+          facts={memory.facts.length}
+          pending={reminders.reminders.length}
+          stats={stats}
+        />
       </SideDrawer>
 
       <Dialog
