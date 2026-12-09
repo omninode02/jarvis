@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Eye, EyeOff, Loader2, MailCheck, Shield } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink, Eye, EyeOff, Loader2, MailCheck, RefreshCw, Shield } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 
@@ -85,45 +85,49 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
   const [error, setError] = useState<string | null>(initialError ?? null);
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const [googleStatus, setGoogleStatus] = useState<"checking" | "ready" | "unconfigured">("checking");
+  const [showGoogleSetup, setShowGoogleSetup] = useState(false);
+  const [copiedUri, setCopiedUri] = useState(false);
+
+  const CALLBACK_URI = "https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback";
+  const SUPABASE_PROVIDERS_URL =
+    "https://supabase.com/dashboard/project/girfhwzxuiavuswyekpu/auth/providers";
+
+  const checkGoogleOAuth = async (): Promise<"ready" | "unconfigured"> => {
+    if (typeof window === "undefined") return "unconfigured";
+    const host = window.location.hostname;
+    if (/(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
+      return "ready";
+    }
+    try {
+      const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
+      });
+      if (oauthErr || !data?.url) return "unconfigured";
+      const probe = await fetch(data.url, { redirect: "manual" });
+      if (probe.type === "opaqueredirect" || probe.status === 0 || (probe.status >= 300 && probe.status < 400)) {
+        return "ready";
+      }
+      if (!probe.ok) return "unconfigured";
+      return "ready";
+    } catch {
+      return "ready";
+    }
+  };
 
   useEffect(() => {
     if (initialError) setError(friendlyAuthError(initialError, "signin"));
   }, [initialError]);
 
   useEffect(() => {
-    const host = window.location.hostname;
-    if (/(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
-      setGoogleStatus("ready");
-      return;
-    }
     let active = true;
-    void (async () => {
-      try {
-        const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
-          provider: "google",
-          options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
-        });
-        if (!active) return;
-        if (oauthErr || !data?.url) {
-          setGoogleStatus("unconfigured");
-          return;
-        }
-        const probe = await fetch(data.url, { redirect: "manual" });
-        if (!active) return;
-        if (probe.type === "opaqueredirect" || probe.status === 0 || (probe.status >= 300 && probe.status < 400)) {
-          setGoogleStatus("ready");
-        } else if (!probe.ok) {
-          setGoogleStatus("unconfigured");
-        } else {
-          setGoogleStatus("ready");
-        }
-      } catch {
-        if (active) setGoogleStatus("ready");
-      }
-    })();
+    void checkGoogleOAuth().then((status) => {
+      if (active) setGoogleStatus(status);
+    });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [redirectUrl]);
 
   const switchMode = (nextMode: Mode) => {
@@ -241,10 +245,7 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
     }
 
     if (googleStatus === "unconfigured") {
-      setError(
-        "Google OAuth secret is missing in Supabase. Add Google Client ID & Secret in Supabase Dashboard -> Auth -> Providers -> Google (Callback URI: https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback), or use Email below.",
-      );
-      toast.info("Use Email + Password or Magic link below.");
+      setShowGoogleSetup((prev) => !prev);
       return;
     }
 
@@ -344,26 +345,25 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
         </div>
       ) : (
         <div className="space-y-3.5">
-          <button
-            type="button"
-            onClick={() => void google()}
-            disabled={busy}
-            className="flex h-10 w-full items-center justify-center gap-2.5 rounded-xl border border-white/15 bg-white/[0.05] text-xs font-medium text-foreground transition hover:border-white/30 hover:bg-white/[0.09] disabled:opacity-50"
-          >
-            <GoogleIcon />
-            <span>Continue with Google</span>
-            {googleStatus === "unconfigured" && (
-              <span className="rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[0.58rem] text-amber-200">
-                Setup needed
-              </span>
-            )}
-          </button>
+          {googleStatus === "ready" && (
+            <>
+              <button
+                type="button"
+                onClick={() => void google()}
+                disabled={busy}
+                className="flex h-10 w-full items-center justify-center gap-2.5 rounded-xl border border-white/15 bg-white/[0.05] text-xs font-medium text-foreground transition hover:border-white/30 hover:bg-white/[0.09] disabled:opacity-50"
+              >
+                <GoogleIcon />
+                <span>Continue with Google</span>
+              </button>
 
-          <div className="flex items-center gap-3 text-[0.65rem] text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            <span>or with email</span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
+              <div className="flex items-center gap-3 text-[0.65rem] text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                <span>or with email</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            </>
+          )}
 
           <div className="grid grid-cols-3 rounded-xl border border-border bg-black/30 p-0.5">
             {(
@@ -472,6 +472,86 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
                   : "Sign in"}
             </button>
           </form>
+
+          {googleStatus === "unconfigured" && (
+            <div className="space-y-2 border-t border-border/60 pt-2.5">
+              <button
+                type="button"
+                onClick={() => setShowGoogleSetup((v) => !v)}
+                className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[0.7rem] text-muted-foreground transition hover:border-white/25 hover:text-foreground"
+              >
+                <span className="flex items-center gap-2">
+                  <GoogleIcon />
+                  <span>Google Sign-In (requires Supabase setup)</span>
+                </span>
+                <span className="font-mono text-[0.6rem] text-[color:var(--neon)]">
+                  {showGoogleSetup ? "Hide" : "Setup"}
+                </span>
+              </button>
+
+              {showGoogleSetup && (
+                <div className="space-y-2 rounded-xl border border-amber-400/25 bg-amber-500/10 p-3 text-[0.68rem] leading-relaxed text-amber-100">
+                  <p className="font-medium text-amber-200">
+                    Supabase doesn&apos;t have a Google Client ID/Secret saved yet.
+                  </p>
+                  <p className="text-amber-100/85">
+                    1. In Google Cloud OAuth Credentials, add this Authorized Redirect URI:
+                  </p>
+                  <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2 py-1">
+                    <code className="min-w-0 flex-1 truncate font-mono text-[0.62rem] text-foreground">
+                      {CALLBACK_URI}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(CALLBACK_URI).then(() => {
+                          setCopiedUri(true);
+                          setTimeout(() => setCopiedUri(false), 1600);
+                        });
+                      }}
+                      aria-label="Copy Supabase callback URI"
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.6rem] text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                    >
+                      {copiedUri ? <Check className="size-3 text-[color:var(--success)]" /> : <Copy className="size-3" />}
+                      {copiedUri ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="text-amber-100/85">
+                    2. Paste the Client ID &amp; Secret into Supabase Auth Providers, then click Re-check.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <a
+                      href={SUPABASE_PROVIDERS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/40 px-2.5 py-1 text-[0.65rem] font-medium text-foreground transition hover:bg-black/60"
+                    >
+                      Open Supabase Providers <ExternalLink className="size-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGoogleStatus("checking");
+                        void checkGoogleOAuth().then((st) => {
+                          setGoogleStatus(st);
+                          if (st === "ready") {
+                            setShowGoogleSetup(false);
+                            toast.success("Google Sign-In is ready!");
+                          } else {
+                            toast.info("Still missing Google OAuth secret in Supabase.");
+                          }
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/40 px-2.5 py-1 text-[0.65rem] font-medium text-foreground transition hover:bg-black/60"
+                    >
+                      <RefreshCw className="size-3" />
+                      Re-check
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {onSkip && (
             <button
