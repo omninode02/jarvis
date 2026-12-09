@@ -20,11 +20,11 @@ export const Route = createFileRoute("/auth")({
           "Sign in to sync your J.A.R.V.I.S. conversation history, assistant settings, reminders and uploaded files across every device.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://jarvis0777.lovable.app/auth" },
+      { property: "og:url", content: "https://jarvizz-ai.vercel.ai/auth" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex" },
     ],
-    links: [{ rel: "canonical", href: "https://jarvis0777.lovable.app/auth" }],
+    links: [{ rel: "canonical", href: "https://jarvizz-ai.vercel.ai/auth" }],
   }),
   validateSearch: (search: Record<string, unknown>) => ({
     next:

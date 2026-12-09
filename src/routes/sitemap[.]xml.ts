@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
 
-const BASE_URL = "https://jarvis0777.lovable.app";
+const BASE_URL = "https://jarvizz-ai.vercel.ai";
 
 interface SitemapEntry {
   path: string;

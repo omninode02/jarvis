@@ -3,7 +3,7 @@ const path = require("path");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
 // (all server-backed) keep working and the desktop app is never stale.
-const APP_URL = "https://jarvis0777.lovable.app";
+const APP_URL = "https://jarvizz-ai.vercel.ai";
 
 function createWindow() {
   const win = new BrowserWindow({

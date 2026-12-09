@@ -55,10 +55,10 @@ export const Route = createFileRoute("/")({
           "A futuristic desktop AI assistant with streaming replies, long-term memory, proactive automation, live diagnostics and one-tap browser control.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://jarvis0777.lovable.app/" },
+      { property: "og:url", content: "https://jarvizz-ai.vercel.ai/" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "https://jarvis0777.lovable.app/" }],
+    links: [{ rel: "canonical", href: "https://jarvizz-ai.vercel.ai/" }],
   }),
   component: Index,
 });

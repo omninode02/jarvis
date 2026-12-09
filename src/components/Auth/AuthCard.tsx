@@ -138,26 +138,45 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
   };
 
   const google = async () => {
-    if (isLocalhost) {
-      setError(
-        "Google sign-in is only routed on the hosted app (jarvisz05.lovable.app). On localhost, use Email + Password or Magic link below.",
-      );
-      toast.info("Use Email + Password or Magic link on localhost.");
-      return;
-    }
     setBusy(true);
     setError(null);
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: redirectUrl,
-    });
-    if (result.error) {
-      setBusy(false);
-      setError("Google sign-in failed. Try again or use email below.");
-      toast.error("Google sign-in failed. Try again.");
+    const host = window.location.hostname;
+    if (/(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
+      const result = await lovable.auth.signInWithOAuth("google", {
+        redirect_uri: redirectUrl,
+      });
+      if (result.error) {
+        setBusy(false);
+        setError("Google sign-in failed. Try again or use email below.");
+        toast.error("Google sign-in failed. Try again.");
+        return;
+      }
+      if (result.redirected) return;
+      onSuccess();
       return;
     }
-    if (result.redirected) return;
-    onSuccess();
+
+    const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: redirectUrl },
+    });
+    if (oauthErr) {
+      setBusy(false);
+      const raw = oauthErr.message || "";
+      const friendly =
+        /not enabled|provider/i.test(raw)
+          ? "Google sign-in is not enabled on Supabase yet. Use Email + Password or Magic link below."
+          : isLocalhost
+            ? `Google sign-in unavailable on localhost (${raw || "redirect not configured"}). Use Email + Password or Magic link below.`
+            : friendlyAuthError(raw, mode);
+      setError(friendly);
+      toast.error("Use Email + Password or Magic link below.");
+      return;
+    }
+    if (!data?.url) {
+      setBusy(false);
+      onSuccess();
+    }
   };
 
   const forgot = async () => {

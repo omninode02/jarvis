@@ -24,6 +24,9 @@ function withNativeRoot(plugin: Plugin): Plugin {
 }
 
 export default defineConfig({
+  nitro: {
+    preset: "vercel",
+  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
@@ -31,7 +34,7 @@ export default defineConfig({
   },
   vite: {
     server: {
-      allowedHosts: ["sb-2070rgnqugy4.vercel.run"],
+      allowedHosts: ["jarvizz-ai.vercel.ai", "sb-2070rgnqugy4.vercel.run"],
     },
     plugins: [withNativeRoot(mcpPlugin()), liveVoiceDev()],
   },
