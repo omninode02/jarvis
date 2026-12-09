@@ -16,6 +16,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiVerifyCRouteImport } from './routes/api/verify-c'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as ApiPublicTtsRouteImport } from './routes/api/public/tts'
 
@@ -55,6 +56,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiVerifyCRoute = ApiVerifyCRouteImport.update({
+  id: '/api/verify-c',
+  path: '/api/verify-c',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
   id: '/.lovable/oauth/consent',
   path: '/.lovable/oauth/consent',
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/verify-c': typeof ApiVerifyCRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/tts': typeof ApiPublicTtsRoute
 }
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/verify-c': typeof ApiVerifyCRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/tts': typeof ApiPublicTtsRoute
 }
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/verify-c': typeof ApiVerifyCRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/api/public/tts': typeof ApiPublicTtsRoute
 }
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/.well-known/oauth-protected-resource'
     | '/api/chat'
+    | '/api/verify-c'
     | '/.lovable/oauth/consent'
     | '/api/public/tts'
   fileRoutesByTo: FileRoutesByTo
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/.well-known/oauth-protected-resource'
     | '/api/chat'
+    | '/api/verify-c'
     | '/.lovable/oauth/consent'
     | '/api/public/tts'
   id:
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/.well-known/oauth-protected-resource'
     | '/api/chat'
+    | '/api/verify-c'
     | '/.lovable/oauth/consent'
     | '/api/public/tts'
   fileRoutesById: FileRoutesById
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiVerifyCRoute: typeof ApiVerifyCRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   ApiPublicTtsRoute: typeof ApiPublicTtsRoute
 }
@@ -199,6 +212,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/verify-c': {
+      id: '/api/verify-c'
+      path: '/api/verify-c'
+      fullPath: '/api/verify-c'
+      preLoaderRoute: typeof ApiVerifyCRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/.lovable/oauth/consent': {
       id: '/.lovable/oauth/consent'
       path: '/.lovable/oauth/consent'
@@ -225,6 +245,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiVerifyCRoute: ApiVerifyCRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   ApiPublicTtsRoute: ApiPublicTtsRoute,
 }

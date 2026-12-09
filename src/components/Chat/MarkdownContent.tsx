@@ -1,5 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { AlertTriangle, Check, Copy, Loader2, ShieldCheck } from "lucide-react";
+
+export type CVerifyInfo = {
+  available?: boolean | undefined;
+  ok: boolean;
+  compiler: string;
+  diagnostics: string[];
+};
 
 const TOKEN_RE =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#(?:include|define|ifdef|ifndef|endif|pragma|if|else|elif)\b[^\n]*|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|<[A-Za-z0-9_./]+\.h>|\b(?:const|let|var|function|return|async|await|import|from|export|default|if|else|for|while|do|switch|case|break|continue|try|catch|except|finally|raise|throw|new|class|extends|interface|type|enum|implements|public|private|readonly|true|false|null|undefined|void|typeof|keyof|in|of|as|def|elif|pass|with|yield|lambda|None|True|False|int|char|float|double|long|short|unsigned|signed|struct|typedef|union|static|extern|volatile|sizeof|bool|size_t|NULL|nullptr|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|JOIN|ORDER|GROUP|BY|LIMIT)\b|\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*(?=\s*\())/g;
@@ -48,8 +55,20 @@ function highlightCode(code: string): ReactNode[] {
   return out;
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+function CodeBlock({
+  lang,
+  code,
+  serverVerified,
+}: {
+  lang: string;
+  code: string;
+  serverVerified?: CVerifyInfo | undefined;
+}) {
   const [copied, setCopied] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [manualResult, setManualResult] = useState<(CVerifyInfo & { available?: boolean }) | null>(null);
+  const isC = /^(c|c11|c99)$/i.test(lang.trim());
+  const status = manualResult ?? (isC ? serverVerified : undefined);
 
   const copy = () => {
     void navigator.clipboard.writeText(code).then(() => {
@@ -58,25 +77,97 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     });
   };
 
+  const verifyC = async () => {
+    if (!isC || checking) return;
+    setChecking(true);
+    try {
+      const res = await fetch("/api/verify-c", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const data = (await res.json()) as CVerifyInfo & { available?: boolean };
+      setManualResult(data);
+    } catch {
+      setManualResult({
+        available: false,
+        ok: false,
+        compiler: "none",
+        diagnostics: ["Verification request failed."],
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
+
   return (
     <div className="my-2 overflow-hidden rounded-xl border border-white/10 bg-black/45">
-      <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-3 py-1.5">
-        <span className="font-mono text-[0.65rem] text-muted-foreground lowercase">
-          {lang || "code"}
-        </span>
-        <button
-          type="button"
-          onClick={copy}
-          aria-label="Copy code"
-          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.65rem] text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
-        >
-          {copied ? <Check className="size-3 text-[color:var(--success)]" /> : <Copy className="size-3" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-3 py-1.5">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[0.65rem] text-muted-foreground lowercase">
+            {lang || "code"}
+          </span>
+          {isC && status?.ok && (
+            <span
+              title={status.compiler}
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[0.62rem] font-medium text-emerald-200"
+            >
+              <ShieldCheck className="size-3" />
+              GCC Verified
+            </span>
+          )}
+          {isC && status && !status.ok && status.available !== false && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[0.62rem] font-medium text-amber-200">
+              <AlertTriangle className="size-3" />
+              Compiler issues
+            </span>
+          )}
+          {isC && status?.available === false && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[0.62rem] text-muted-foreground">
+              GCC unavailable
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {isC && (
+            <button
+              type="button"
+              onClick={() => void verifyC()}
+              disabled={checking}
+              aria-label="Verify C syntax with GCC"
+              className="flex items-center gap-1 rounded-md border border-white/10 px-1.5 py-0.5 text-[0.65rem] text-foreground/85 transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
+            >
+              {checking ? <Loader2 className="size-3 animate-spin" /> : <ShieldCheck className="size-3" />}
+              {checking ? "Checking..." : "Verify C"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={copy}
+            aria-label="Copy code"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.65rem] text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
+          >
+            {copied ? <Check className="size-3 text-[color:var(--success)]" /> : <Copy className="size-3" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed text-foreground/95">
         <code>{highlightCode(code)}</code>
       </pre>
+      {isC && status && !status.ok && status.diagnostics.length > 0 && (
+        <div className="border-t border-amber-400/25 bg-amber-950/35 px-3 py-2 font-mono text-[0.7rem] leading-relaxed text-amber-100">
+          <div className="mb-1 flex items-center gap-1 text-[0.65rem] font-semibold uppercase tracking-wide text-amber-200">
+            <AlertTriangle className="size-3" />
+            {status.compiler || "gcc"} diagnostics
+          </div>
+          {status.diagnostics.map((d, idx) => (
+            <div key={idx} className="whitespace-pre-wrap break-words">
+              {d}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -333,9 +424,16 @@ function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
 }
 
 /** Lightweight, XSS-safe Markdown renderer with tables and syntax-highlighted code blocks. */
-export function MarkdownContent({ content }: { content: string }) {
+export function MarkdownContent({
+  content,
+  verified,
+}: {
+  content: string;
+  verified?: CVerifyInfo | undefined;
+}) {
   const parts = content.split(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g);
   const blocks: ReactNode[] = [];
+  let usedServerVerify = false;
 
   for (let i = 0; i < parts.length; i += 3) {
     const text = parts[i];
@@ -345,7 +443,17 @@ export function MarkdownContent({ content }: { content: string }) {
     const lang = parts[i + 1];
     const code = parts[i + 2];
     if (code !== undefined) {
-      blocks.push(<CodeBlock key={`code-${i}`} lang={lang ?? ""} code={code.replace(/\n$/, "")} />);
+      const isC = /^(c|c11|c99)$/i.test((lang ?? "").trim());
+      const attachServer = isC && !usedServerVerify ? verified : undefined;
+      if (isC) usedServerVerify = true;
+      blocks.push(
+        <CodeBlock
+          key={`code-${i}`}
+          lang={lang ?? ""}
+          code={code.replace(/\n$/, "")}
+          serverVerified={attachServer}
+        />,
+      );
     }
   }
 

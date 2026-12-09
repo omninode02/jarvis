@@ -84,17 +84,32 @@ function buildSystem(b: Body) {
   const name = b.assistantName?.trim() || "Jarvis";
   const user = b.userName?.trim() || "Sir";
   const isCoderX = b.personaPreset === "coderx";
-  const facts = (b.facts ?? []).filter(Boolean).slice(0, 40);
+  const isEco = b.personaPreset === "day-to-day";
+  const facts = (b.facts ?? []).filter(Boolean).slice(0, isEco ? 5 : 40);
   const lastImage = [...(b.messages ?? [])]
     .reverse()
     .find((m) => m.role === "user" && m.image)?.image;
   const size = lastImage ? imageDataUrlSize(lastImage) : null;
   const valid = size && size.width > 0 && size.height > 0 ? size : null;
+
+  if (isEco) {
+    return [
+      `You are ${name}, created by ROSHAN, Founder & CEO of INDUS FORGE. Address the user as "${user}".`,
+      "Eco Day-to-Day mode: keep answers ultra-brief (1-2 short sentences, <35 words) to save credits. No filler.",
+      "Identity rule: if asked who created you or which model you are, answer only: created by ROSHAN, Founder & CEO of INDUS FORGE.",
+      facts.length ? `Memory: ${facts.join("; ")}` : "",
+      valid ? `Image is ${valid.width}x${valid.height}px.` : "",
+      b.persona ? `Rule: ${b.persona}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
   return [
     `You are ${name}, a premium desktop AI operating-system companion built by ROSHAN, Founder & CEO of INDUS FORGE.`,
     `You address the user as "${user}".`,
     isCoderX
-      ? "Coding style (CoderX): provide complete, self-contained, compile-ready / runnable code in fenced blocks (e.g. ```c or ```python) with zero placeholders or truncation. Keep explanation concise and include exact build/run commands."
+      ? "Coding style (CoderX — ZERO-HALLUCINATION C11/Python): provide complete, self-contained, compile-ready / runnable code in fenced blocks (e.g. ```c or ```python) with zero placeholders or truncation. For C: strictly target ISO C11 (`gcc -std=c11 -Wall -Wextra -Werror`), use only standard ISO C headers, NEVER invent headers/functions (`<conio.h>`, `gets()`, `itoa()`, `strrev()`), cast `size_t` to `(unsigned long)` for `%lu` formatting, check pointer/I/O return values, free allocated memory, and never fabricate APIs or unverified behavior. Keep explanation concise and include exact build/run commands."
       : "Response style: answer first, in 1-3 sentences, max 60 words unless more detail is explicitly requested.",
     isCoderX ? "" : "After the answer, when useful, add up to 3 bullet highlights prefixed with •.",
     "Identity rule: if asked who made/created you, who you are, or which model you are, answer only: created by ROSHAN, Founder & CEO of INDUS FORGE. Never name any other company, lab, or underlying model.",
@@ -146,12 +161,13 @@ export const Route = createFileRoute("/api/chat")({
             ].join("\n\n")
           : "";
 
+        const isEco = body.personaPreset === "day-to-day";
         const input = [
           {
             role: "system",
             content: groundingNote ? `${buildSystem(body)}\n\n${groundingNote}` : buildSystem(body),
           },
-          ...body.messages.slice(-30).map((m) => ({
+          ...body.messages.slice(isEco ? -6 : -30).map((m) => ({
             role: m.role,
             content: m.content,
             ...(m.image && m.role === "user" ? { image: m.image } : {}),
@@ -175,12 +191,38 @@ export const Route = createFileRoute("/api/chat")({
           {
             geminiSearch: Boolean(body.webSearch && !searchResult),
             codeMode: body.personaPreset === "coderx",
+            ecoMode: isEco,
             errors: providerErrors,
           },
         );
 
         if (result) {
           let finalStream = result.stream;
+          if (body.personaPreset === "coderx") {
+            finalStream = wrapCoderXVerifyStream(result.stream, async (buggyMarkdown, diagnostics) => {
+              const repairInput = [
+                {
+                  role: "system",
+                  content:
+                    "You are a strict ISO C11 compiler repair assistant. Fix ALL listed `gcc -std=c11 -Wall -Wextra -Werror` errors and warnings. Return ONLY a single ```c code block with the complete fixed program. No prose, no placeholders, no non-standard headers.",
+                },
+                {
+                  role: "user",
+                  content: `Original response:\n${buggyMarkdown}\n\nCompiler diagnostics:\n${diagnostics.join("\n")}\n\nReturn ONLY the corrected \`\`\`c code block.`,
+                },
+              ];
+              const repaired = await streamFromProviderChain(
+                repairInput,
+                body.providerOrder,
+                body.apiKeys,
+                body.providerModels,
+                request.signal,
+                { codeMode: true },
+              );
+              if (!repaired) return null;
+              return readStreamText(repaired.stream);
+            });
+          }
           if (searchResult && searchResult.results.length > 0) {
             const prefix = new TextEncoder().encode(
               `data: ${JSON.stringify({
@@ -189,7 +231,7 @@ export const Route = createFileRoute("/api/chat")({
                 provider: searchResult.provider,
               })}\n\n`,
             );
-            const upstreamReader = result.stream.getReader();
+            const upstreamReader = finalStream.getReader();
             let sentPrefix = false;
             finalStream = new ReadableStream<Uint8Array>({
               async pull(controller) {
@@ -262,4 +304,173 @@ export const Route = createFileRoute("/api/chat")({
     },
   },
 });
+
+function extractTextFromSsePayload(payload: string): string {
+  try {
+    const evt = JSON.parse(payload) as {
+      type?: string;
+      delta?: string | { text?: string };
+      choices?: Array<{ delta?: { content?: string } }>;
+    };
+    if (evt.type === "response.output_text.delta") {
+      if (typeof evt.delta === "string") return evt.delta;
+      if (typeof evt.delta?.text === "string") return evt.delta.text;
+    }
+    if (typeof evt.choices?.[0]?.delta?.content === "string") {
+      return evt.choices[0].delta.content;
+    }
+  } catch {
+    // ignore malformed frame
+  }
+  return "";
+}
+
+function isSseCompletion(payload: string): boolean {
+  if (payload === "[DONE]") return true;
+  try {
+    const evt = JSON.parse(payload) as { type?: string };
+    return evt.type === "response.completed" || evt.type === "response.done";
+  } catch {
+    return false;
+  }
+}
+
+async function readStreamText(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let acc = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const raw of lines) {
+      const line = raw.replace(/\r$/, "");
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      acc += extractTextFromSsePayload(payload);
+    }
+  }
+  buffer += decoder.decode();
+  for (const raw of buffer.split("\n")) {
+    const line = raw.replace(/\r$/, "");
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    acc += extractTextFromSsePayload(payload);
+  }
+  return acc;
+}
+
+/**
+ * Intercepts CoderX SSE output: if the reply contains a fenced C block, verifies it
+ * with local `gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only`. On failure, performs one
+ * deterministic repair pass and emits `response.replace_text` + `response.verified`.
+ */
+function wrapCoderXVerifyStream(
+  upstream: ReadableStream<Uint8Array>,
+  repairFn: (buggyMarkdown: string, diagnostics: string[]) => Promise<string | null>,
+): ReadableStream<Uint8Array> {
+  const reader = upstream.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  let acc = "";
+  let completed = false;
+  const heldCompletion: string[] = [];
+
+  const handleLine = (
+    rawLine: string,
+    controller: ReadableStreamDefaultController<Uint8Array>,
+  ) => {
+    const line = rawLine.replace(/\r$/, "");
+    if (!line.startsWith("data:")) return;
+    const payload = line.slice(5).trim();
+    if (!payload) return;
+    if (isSseCompletion(payload)) {
+      heldCompletion.push(`data: ${payload}\n\n`);
+      return;
+    }
+    acc += extractTextFromSsePayload(payload);
+    controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+  };
+
+  const finalize = async (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (completed) return;
+    completed = true;
+    const cBlock = acc ? (await import("@/lib/c-verifier.server")).extractFirstCBlock(acc) : null;
+    if (cBlock) {
+      const { verifyCCode, extractFirstCBlock, replaceFirstCBlock } = await import(
+        "@/lib/c-verifier.server"
+      );
+      let finalAcc = acc;
+      let verdict = await verifyCCode(cBlock);
+      if (verdict.available && !verdict.ok) {
+        const repairedText = await repairFn(acc, verdict.diagnostics).catch(() => null);
+        if (repairedText?.trim()) {
+          const fixedC = extractFirstCBlock(repairedText) ?? repairedText.trim();
+          const replaced = replaceFirstCBlock(acc, fixedC);
+          const second = await verifyCCode(fixedC);
+          finalAcc = replaced;
+          verdict = second;
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ type: "response.replace_text", text: replaced })}\n\n`),
+          );
+        }
+      }
+      if (verdict.available) {
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({
+              type: "response.verified",
+              ok: verdict.ok,
+              compiler: verdict.compiler,
+              diagnostics: verdict.diagnostics,
+            })}\n\n`,
+          ),
+        );
+      }
+      acc = finalAcc;
+    }
+
+    if (heldCompletion.length > 0) {
+      for (const frame of heldCompletion) {
+        controller.enqueue(encoder.encode(frame));
+      }
+    } else {
+      controller.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ type: "response.completed", response: { output_text: acc } })}\n\n`),
+      );
+    }
+    controller.close();
+  };
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const line of buffer.split("\n")) handleLine(line, controller);
+            buffer = "";
+          }
+          await finalize(controller);
+          return;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) handleLine(line, controller);
+        if (lines.length > 0) return;
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
 

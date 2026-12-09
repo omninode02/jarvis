@@ -11,6 +11,7 @@ import { FocusTimerPill } from "@/components/Proactive/FocusTimerPill";
 import { Orb } from "@/components/Orb/Orb";
 import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
+import type { CVerifyInfo } from "@/components/Chat/MarkdownContent";
 import { SettingsPanel } from "@/components/Settings/SettingsPanel";
 import { BootScreen } from "@/components/Boot/BootScreen";
 import { LaunchOverlay, type LaunchTarget } from "@/components/Launch/LaunchOverlay";
@@ -381,15 +382,19 @@ function Index() {
       const assistantId = crypto.randomUUID();
         let acc = "";
         let sources: MessageSource[] = [];
+        let verified: CVerifyInfo | undefined;
         let searchLabel = settings.webSearchEnabled ? "Web Grounding" : "Active (Secure)";
         let spokenUpTo = 0;
         let spokeAnything = false;
 
       try {
+        const isEco = settings.personaPreset === "day-to-day";
         const sourceMessages = opts?.baseMessages ?? messages;
         const history = [
           // Older turns are sent as text only — image bytes stay with the latest turn.
-          ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(-20),
+          ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(
+            isEco ? -6 : -20,
+          ),
           { role: "user" as const, content: text, at: Date.now() },
         ].map((m, i, arr) => ({
           role: m.role,
@@ -413,7 +418,7 @@ function Index() {
             userName: settings.userName,
             persona: effectivePersona || undefined,
             personaPreset: settings.personaPreset,
-            facts: memory.facts.map((f) => f.text),
+            facts: isEco ? memory.facts.slice(-5).map((f) => f.text) : memory.facts.map((f) => f.text),
             providerOrder: settings.providerOrder || undefined,
             apiKeys: settings.apiKeys,
             providerModels: settings.providerModels,
@@ -456,7 +461,12 @@ function Index() {
           setMessages((m) =>
             m.map((msg) =>
               msg.id === assistantId
-                ? { ...msg, content: acc, ...(sources.length > 0 ? { sources } : {}) }
+                ? {
+                    ...msg,
+                    content: acc,
+                    ...(sources.length > 0 ? { sources } : {}),
+                    ...(verified ? { verified } : {}),
+                  }
                 : msg,
             ),
           );
@@ -484,53 +494,106 @@ function Index() {
           }
         };
 
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const chunks = buffer.split("\n\n");
-          buffer = chunks.pop() ?? "";
-          for (const chunk of chunks) {
-            for (const line of chunk.split("\n")) {
-              if (!line.startsWith("data:")) continue;
-              const payload = line.slice(5).trim();
-              if (!payload || payload === "[DONE]") continue;
-              try {
-                const evt = JSON.parse(payload) as {
-                  type?: string;
-                  delta?: string;
-                  sources?: MessageSource[];
-                  provider?: string;
-                  response?: { output_text?: string; usage?: { total_tokens?: number } };
+        let streamError: string | null = null;
+        const processChunk = (chunk: string) => {
+          for (const rawLine of chunk.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            try {
+              const evt = JSON.parse(payload) as {
+                type?: string;
+                delta?: string;
+                text?: string;
+                part?: { text?: string };
+                sources?: MessageSource[];
+                provider?: string;
+                ok?: boolean;
+                compiler?: string;
+                diagnostics?: string[];
+                error?: { message?: string };
+                response?: {
+                  output_text?: string;
+                  output?: Array<{ content?: Array<{ text?: string }> }>;
+                  usage?: { total_tokens?: number };
                 };
-                if (evt.type === "response.sources" && Array.isArray(evt.sources)) {
-                  const seen = new Set(sources.map((s) => s.url));
-                  const added = evt.sources.filter((s) => s?.url && !seen.has(s.url));
-                  if (added.length > 0) {
-                    sources = [...sources, ...added];
-                    if (evt.provider) searchLabel = `Grounded (${evt.provider})`;
-                    if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
-                  }
-                }
-                if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
-                if (evt.type === "response.completed") {
-                  const tokens = evt.response?.usage?.total_tokens ?? 0;
-                  if (tokens) setStats((s) => ({ ...s, tokens: s.tokens + tokens }));
-                  if (!acc && evt.response?.output_text) applyDelta(evt.response.output_text);
-                }
-              } catch {
-                /* ignore keep-alive / partial frames */
+              };
+              if (evt.type === "response.error" || evt.type === "error") {
+                streamError = evt.error?.message ?? "Upstream stream error.";
               }
+              if (evt.type === "response.sources" && Array.isArray(evt.sources)) {
+                const seen = new Set(sources.map((s) => s.url));
+                const added = evt.sources.filter((s) => s?.url && !seen.has(s.url));
+                if (added.length > 0) {
+                  sources = [...sources, ...added];
+                  if (evt.provider) searchLabel = `Grounded (${evt.provider})`;
+                  if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+                }
+              }
+              if (evt.type === "response.replace_text" && typeof evt.text === "string") {
+                acc = evt.text;
+                spokenUpTo = Math.min(spokenUpTo, acc.length);
+                if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+              }
+              if (evt.type === "response.verified" && typeof evt.ok === "boolean") {
+                verified = {
+                  ok: evt.ok,
+                  compiler: evt.compiler ?? "gcc",
+                  diagnostics: Array.isArray(evt.diagnostics) ? evt.diagnostics : [],
+                };
+                if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+              }
+              if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
+              if (evt.type === "response.output_text.done" && !acc && evt.text) applyDelta(evt.text);
+              if (evt.type === "response.content_part.done" && !acc && evt.part?.text) {
+                applyDelta(evt.part.text);
+              }
+              if (evt.type === "response.completed") {
+                const tokens = evt.response?.usage?.total_tokens ?? 0;
+                if (tokens) setStats((s) => ({ ...s, tokens: s.tokens + tokens }));
+                const fallbackText =
+                  evt.response?.output_text ||
+                  evt.response?.output
+                    ?.flatMap((o) => o.content ?? [])
+                    .map((c) => c.text ?? "")
+                    .join("") ||
+                  "";
+                if (!acc && fallbackText) applyDelta(fallbackText);
+              }
+            } catch {
+              /* ignore keep-alive / partial frames */
             }
           }
+        };
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            buffer += decoder.decode();
+            if (buffer.trim()) processChunk(buffer);
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split(/\r?\n\r?\n/);
+          buffer = chunks.pop() ?? "";
+          for (const chunk of chunks) processChunk(chunk);
         }
 
         if (flushTimer !== null) cancelAnimationFrame(flushTimer);
+        if (streamError && !acc.trim()) {
+          throw new Error(streamError);
+        }
         const finalText = acc.trim() || "No response received.";
         setMessages((m) =>
           m.map((msg) =>
             msg.id === assistantId
-              ? { ...msg, content: finalText, ...(sources.length > 0 ? { sources } : {}) }
+              ? {
+                  ...msg,
+                  content: finalText,
+                  ...(sources.length > 0 ? { sources } : {}),
+                  ...(verified ? { verified } : {}),
+                }
               : msg,
           ),
         );

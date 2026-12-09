@@ -26,7 +26,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { HistoryBrowser } from "./HistoryBrowser";
-import { MarkdownContent } from "./MarkdownContent";
+import { MarkdownContent, type CVerifyInfo } from "./MarkdownContent";
 import type { ChatThread } from "@/hooks/useThreads";
 import { PERSONA_PRESETS } from "@/hooks/useSettings";
 
@@ -41,6 +41,8 @@ export type Message = {
   image?: string;
   /** Optional web grounding sources attached to an assistant reply. */
   sources?: MessageSource[];
+  /** Optional server-side compiler verification metadata (e.g. CoderX C11 gcc check). */
+  verified?: CVerifyInfo | undefined;
 };
 
 type Props = {
@@ -141,7 +143,11 @@ const MessageItem = memo(function MessageItem({
             className="mb-2.5 max-h-52 rounded-xl border border-white/10 object-contain"
           />
         )}
-        {m.role === "assistant" ? <MarkdownContent content={m.content} /> : m.content}
+        {m.role === "assistant" ? (
+          <MarkdownContent content={m.content} verified={m.verified} />
+        ) : (
+          m.content
+        )}
         {m.sources && m.sources.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2">
             {m.sources.map((src, sIdx) => (

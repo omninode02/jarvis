@@ -151,6 +151,7 @@ async function lovableStream(
   model: string,
   input: Turn[],
   signal?: AbortSignal,
+  ecoMode = false,
   errors?: string[],
 ) {
   const gate = upstreamSignal(signal);
@@ -162,7 +163,12 @@ async function lovableStream(
         "Lovable-API-Key": key,
         "X-Lovable-AIG-SDK": "fetch",
       },
-      body: JSON.stringify({ model, stream: true, input: responsesInput(input) }),
+      body: JSON.stringify({
+        model,
+        stream: true,
+        input: responsesInput(input),
+        ...(ecoMode ? { max_output_tokens: 180 } : {}),
+      }),
       signal: gate.signal,
     });
     if (!res.ok || !res.body) return fail("lovable", res, errors);
@@ -178,6 +184,8 @@ async function openAiStream(
   model: string,
   input: Turn[],
   signal?: AbortSignal,
+  codeMode = false,
+  ecoMode = false,
   errors?: string[],
 ) {
   const gate = upstreamSignal(signal);
@@ -190,7 +198,8 @@ async function openAiStream(
         model,
         stream: true,
         input: responsesInput(input),
-        ...(isReasoning ? { reasoning: { effort: "minimal" } } : {}),
+        ...(ecoMode ? { max_output_tokens: 180 } : {}),
+        ...(isReasoning ? { reasoning: { effort: "low" } } : codeMode ? { temperature: 0 } : {}),
       }),
       signal: gate.signal,
     });
@@ -214,6 +223,7 @@ async function chatCompletionsStream(
   extraHeaders: Record<string, string> = {},
   signal?: AbortSignal,
   codeMode = false,
+  ecoMode = false,
   errors?: string[],
 ) {
   const gate = upstreamSignal(signal);
@@ -224,18 +234,29 @@ async function chatCompletionsStream(
       body: JSON.stringify({
         model,
         stream: true,
-        ...(codeMode ? { temperature: 0.2 } : {}),
+        ...(codeMode ? { temperature: 0 } : {}),
+        ...(ecoMode ? { max_tokens: 180 } : {}),
         messages: chatMessages(input),
       }),
       signal: gate.signal,
     });
     if (!res.ok || !res.body) return fail(label, res, errors);
 
-    return transform(res.body, (payload, push) => {
-      const chunk = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
-      const text = chunk.choices?.[0]?.delta?.content ?? "";
+    return transform(res.body, (payload, push, pushEvent) => {
+      const chunk = JSON.parse(payload) as {
+        error?: { message?: string };
+        choices?: Array<{
+          delta?: { content?: string | null };
+          message?: { content?: string | null };
+        }>;
+      };
+      if (chunk.error?.message) {
+        pushEvent({ type: "response.error", error: { message: `${label}: ${chunk.error.message}` } });
+        return;
+      }
+      const text = chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content ?? "";
       if (text) push(text);
-    });
+    }, label);
   } finally {
     gate.cleanup();
   }
@@ -249,6 +270,7 @@ async function geminiStream(
   signal?: AbortSignal,
   webSearch = false,
   codeMode = false,
+  ecoMode = false,
   errors?: string[],
 ) {
   const system = input.find((m) => m.role === "system")?.content;
@@ -266,7 +288,8 @@ async function geminiStream(
   const send = async (targetModel: string, withThinkingZero: boolean, withSearchTool: boolean) => {
     const gate = upstreamSignal(signal);
     const generationConfig: Record<string, unknown> = {
-      ...(codeMode ? { temperature: 0.2 } : {}),
+      ...(codeMode ? { temperature: 0 } : {}),
+      ...(ecoMode ? { maxOutputTokens: 180 } : {}),
       ...(withThinkingZero ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     };
     try {
@@ -310,19 +333,42 @@ async function geminiStream(
   const seenUrls = new Set<string>();
   return transform(res.body, (payload, push, pushEvent) => {
     const chunk = JSON.parse(payload) as {
+      error?: { message?: string };
+      promptFeedback?: { blockReason?: string };
       candidates?: Array<{
+        finishReason?: string;
         content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         groundingMetadata?: {
           groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
         };
       }>;
     };
+    if (chunk.error?.message) {
+      pushEvent({ type: "response.error", error: { message: `gemini: ${chunk.error.message}` } });
+      return;
+    }
+    if (chunk.promptFeedback?.blockReason) {
+      pushEvent({
+        type: "response.error",
+        error: { message: `gemini blocked prompt (${chunk.promptFeedback.blockReason})` },
+      });
+      return;
+    }
     const cand = chunk.candidates?.[0];
     const text = (cand?.content?.parts ?? [])
       .filter((p) => !p.thought)
       .map((p) => p.text ?? "")
       .join("");
     if (text) push(text);
+    else if (
+      cand?.finishReason &&
+      ["SAFETY", "PROHIBITED_CONTENT", "RECITATION", "BLOCKLIST", "SPII"].includes(cand.finishReason)
+    ) {
+      pushEvent({
+        type: "response.error",
+        error: { message: `gemini stopped (${cand.finishReason})` },
+      });
+    }
 
     const chunks = cand?.groundingMetadata?.groundingChunks ?? [];
     const newSources: Array<{ title: string; url: string }> = [];
@@ -335,7 +381,7 @@ async function geminiStream(
     if (newSources.length > 0) {
       pushEvent({ type: "response.sources", sources: newSources, provider: "google" });
     }
-  });
+  }, "gemini");
 }
 
 /** Wraps a provider SSE body, emitting Responses-style text deltas, sources, and completion. */
@@ -346,6 +392,7 @@ function transform(
     push: (text: string) => void,
     pushEvent: (event: unknown) => void,
   ) => void,
+  label = "provider",
 ) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -353,11 +400,49 @@ function transform(
   let buffer = "";
   let full = "";
 
+  const processLines = (
+    lines: string[],
+    controller: ReadableStreamDefaultController<Uint8Array>,
+  ) => {
+    let emitted = false;
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\r$/, "");
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        handle(
+          payload,
+          (text) => {
+            full += text;
+            emitted = true;
+            controller.enqueue(encoder.encode(sse({ type: "response.output_text.delta", delta: text })));
+          },
+          (event) => {
+            emitted = true;
+            controller.enqueue(encoder.encode(sse(event)));
+          },
+        );
+      } catch {
+        // Ignore partial/non-JSON keepalive frames.
+      }
+    }
+    return emitted;
+  };
+
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            processLines(buffer.split("\n"), controller);
+            buffer = "";
+          }
+          if (!full.trim()) {
+            console.warn(`[ai] ${label} stream ended with 0 text characters.`);
+          }
           controller.enqueue(
             encoder.encode(sse({ type: "response.completed", response: { output_text: full } })),
           );
@@ -369,29 +454,7 @@ function transform(
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
 
-        let emitted = false;
-        for (const line of lines) {
-          if (!line.startsWith("data:")) continue;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === "[DONE]") continue;
-          try {
-            handle(
-              payload,
-              (text) => {
-                full += text;
-                emitted = true;
-                controller.enqueue(encoder.encode(sse({ type: "response.output_text.delta", delta: text })));
-              },
-              (event) => {
-                emitted = true;
-                controller.enqueue(encoder.encode(sse(event)));
-              },
-            );
-          } catch {
-            // Ignore partial/non-JSON keepalive frames.
-          }
-        }
-        if (emitted) return;
+        if (processLines(lines, controller)) return;
       }
     },
     cancel(reason) {
@@ -406,23 +469,24 @@ async function callProvider(
   model: string,
   input: Turn[],
   signal?: AbortSignal,
-  options?: { geminiSearch?: boolean; codeMode?: boolean; errors?: string[] },
+  options?: { geminiSearch?: boolean; codeMode?: boolean; ecoMode?: boolean; errors?: string[] },
 ) {
   const codeMode = Boolean(options?.codeMode);
+  const ecoMode = Boolean(options?.ecoMode);
   const errors = options?.errors;
   switch (id) {
     case "lovable":
-      return lovableStream(key, model, input, signal, errors);
+      return lovableStream(key, model, input, signal, ecoMode, errors);
     case "openai":
-      return openAiStream(key, model, input, signal, errors);
+      return openAiStream(key, model, input, signal, codeMode, ecoMode, errors);
     case "gemini":
-      return geminiStream(key, model, input, signal, Boolean(options?.geminiSearch), codeMode, errors);
+      return geminiStream(key, model, input, signal, Boolean(options?.geminiSearch), codeMode, ecoMode, errors);
     case "groq":
-      return chatCompletionsStream("groq", "https://api.groq.com/openai/v1/chat/completions", key, model, input, {}, signal, codeMode, errors);
+      return chatCompletionsStream("groq", "https://api.groq.com/openai/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
     case "xai":
-      return chatCompletionsStream("xai", "https://api.x.ai/v1/chat/completions", key, model, input, {}, signal, codeMode, errors);
+      return chatCompletionsStream("xai", "https://api.x.ai/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
     case "openrouter":
-      return chatCompletionsStream("openrouter", "https://openrouter.ai/api/v1/chat/completions", key, model, input, {}, signal, codeMode, errors);
+      return chatCompletionsStream("openrouter", "https://openrouter.ai/api/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
   }
 }
 
@@ -443,7 +507,7 @@ export async function streamFromProviderChain(
   apiKeys?: Partial<Record<ProviderId, string>>,
   providerModels?: Partial<Record<ProviderId, string>>,
   signal?: AbortSignal,
-  options?: { geminiSearch?: boolean; codeMode?: boolean; errors?: string[] },
+  options?: { geminiSearch?: boolean; codeMode?: boolean; ecoMode?: boolean; errors?: string[] },
 ): Promise<ChainResult> {
   const available = keys(apiKeys);
   for (const id of providerOrder(override)) {

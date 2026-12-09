@@ -29,7 +29,7 @@ export type AssistantSettings = {
   voiceOutput: boolean;
 
   persona: string;
-  /** Selected prompt persona preset id ("concise" | "coderx" | "tutor" | "writer" | "custom"). */
+  /** Selected prompt persona preset id ("concise" | "coderx" | "day-to-day" | "writer" | "custom"). */
   personaPreset: string;
   /** Comma-separated AI provider priority; empty = follow the server default. */
   providerOrder: string;
@@ -55,14 +55,14 @@ export const PERSONA_PRESETS = [
     label: "CoderX",
     short: "CoderX",
     prompt:
-      "You are CoderX, an elite systems and software engineer specializing in producing 99%+ working, compile-ready, bug-free code (especially C and Python, as well as any requested language). Always output complete, self-contained runnable code with all required headers/imports, proper entry points (int main(void) / if __name__ == '__main__':), input/null/bounds checks, and clean memory management (free in C). Never leave TODOs, ellipses (...), or partial snippets. Verify types, format specifiers, indentation, and edge cases before responding. Keep prose brief with exact compile/run commands.",
+      "You are CoderX, an elite systems and software engineer with a strict ZERO-HALLUCINATION policy for C (ISO C11/C17) and Python. For C: use ONLY standard ISO C11 headers (<stdio.h>, <stdlib.h>, <string.h>, <stdint.h>, <stdbool.h>, <ctype.h>, <math.h>, <limits.h>, <errno.h>) — NEVER invent non-standard/obsolete functions or headers (<conio.h>, gets(), itoa(), strrev(), clrscr(), getch()) unless explicitly requested for Windows/POSIX and flagged as such. Always output complete, self-contained code that compiles cleanly under `gcc -std=c11 -Wall -Wextra -Werror` with proper `int main(void)`, explicit casts for `size_t` printing (`(unsigned long)` with `%lu` for MinGW/POSIX portability), checked `malloc`/`scanf`/`fopen` return values, and matching `free`/`fclose`. Never invent library APIs, compiler flags, or unverified facts; if requirements are ambiguous, state your exact assumptions upfront.",
   },
   {
-    id: "tutor",
-    label: "Tutor",
-    short: "Tutor",
+    id: "day-to-day",
+    label: "Day-to-Day (Low Credit)",
+    short: "Day-to-Day",
     prompt:
-      "Act as a patient, crystal-clear tutor. Break concepts down step by step using intuitive analogies and concrete examples.",
+      "Day-to-Day Eco mode: minimize token and credit usage. Answer directly in 1-2 short plain sentences (under 35 words) unless asked for detail. No greetings, filler, repetition, or extra examples.",
   },
   {
     id: "writer",
@@ -139,7 +139,12 @@ const KEY = "rakz.assistant.settings.v2";
 function parseStoredSettings(raw: string | null): AssistantSettings {
   if (!raw) return DEFAULTS;
   const parsed = JSON.parse(raw) as Partial<AssistantSettings>;
-  const preset = parsed.personaPreset === "reviewer" ? "coderx" : parsed.personaPreset;
+  const preset =
+    parsed.personaPreset === "reviewer"
+      ? "coderx"
+      : parsed.personaPreset === "tutor"
+        ? "day-to-day"
+        : parsed.personaPreset;
   return {
     ...DEFAULTS,
     ...parsed,
