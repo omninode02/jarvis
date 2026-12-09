@@ -45,6 +45,8 @@ export type AssistantSettings = {
   voiceShortcut: string;
   /** Pop out into floating overlay over other apps when closing the desktop window. */
   popoutOnExit: boolean;
+  /** Start Jarvis silently in the system tray when Windows boots (Desktop app). */
+  launchOnBoot: boolean;
 };
 
 export const PERSONA_PRESETS = [
@@ -138,6 +140,7 @@ const DEFAULTS: AssistantSettings = {
   searchApiKey: "",
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: true,
+  launchOnBoot: false,
 };
 
 const KEY = "rakz.assistant.settings.v2";

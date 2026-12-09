@@ -1,0 +1,31 @@
+{
+  "appId": "com.indusforge.jarvis",
+  "productName": "J.A.R.V.I.S.",
+  "asar": true,
+  "directories": {
+    "output": "dist-electron"
+  },
+  "files": [
+    "electron/**/*",
+    "package.json",
+    "!node_modules/**"
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "electron/icon.ico"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "J.A.R.V.I.S.",
+    "runAfterFinish": true
+  }
+}

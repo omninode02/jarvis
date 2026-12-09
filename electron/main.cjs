@@ -23,6 +23,59 @@ let popoutMode = false;
 let popoutOnExit = true;
 let savedBounds = null;
 let activeShortcut = "CommandOrControl+Shift+J";
+const START_HIDDEN = process.argv.includes("--hidden");
+
+app.setAppUserModelId("com.indusforge.jarvis");
+const gotSingleLock = app.requestSingleInstanceLock();
+if (!gotSingleLock) {
+  app.quit();
+  process.exit(0);
+}
+app.on("second-instance", () => {
+  if (!mainWin || mainWin.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWin.isMinimized()) mainWin.restore();
+  if (!mainWin.isVisible() || popoutMode) enterPopout(true);
+  else {
+    mainWin.show();
+    mainWin.focus();
+  }
+});
+
+function getAutoLaunch() {
+  try {
+    return Boolean(app.getLoginItemSettings().openAtLogin);
+  } catch {
+    return false;
+  }
+}
+
+function setAutoLaunch(enabled) {
+  const on = Boolean(enabled);
+  try {
+    if (app.isPackaged) {
+      app.setLoginItemSettings({
+        openAtLogin: on,
+        path: process.execPath,
+        args: ["--hidden"],
+      });
+    } else {
+      app.setLoginItemSettings({
+        openAtLogin: on,
+        path: process.execPath,
+        args: [path.resolve(__dirname, ".."), "--hidden"],
+      });
+    }
+  } catch {
+    /* ignore on unsupported platform */
+  }
+  rebuildTrayMenu();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("auto-launch-changed", getAutoLaunch());
+  }
+}
 
 function openExternalSafe(url) {
   if (typeof url === "string" && /^https?:\/\//i.test(url.trim())) {
@@ -119,6 +172,13 @@ function rebuildTrayMenu() {
     { label: "Show Full J.A.R.V.I.S.", click: () => exitPopout() },
     { type: "separator" },
     {
+      label: "Launch on Windows Startup",
+      type: "checkbox",
+      checked: getAutoLaunch(),
+      click: (item) => setAutoLaunch(item.checked),
+    },
+    { type: "separator" },
+    {
       label: "Quit J.A.R.V.I.S.",
       click: () => {
         isQuitting = true;
@@ -156,6 +216,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
+    show: !START_HIDDEN,
     backgroundColor: "#05060f",
     title: "J.A.R.V.I.S.",
     icon: path.join(__dirname, "icon.png"),
@@ -221,6 +282,8 @@ ipcMain.on("set-voice-shortcut", (_e, accel) => registerVoiceShortcut(accel));
 ipcMain.on("set-popout-on-exit", (_e, on) => {
   popoutOnExit = !!on;
 });
+ipcMain.on("set-auto-launch", (_e, on) => setAutoLaunch(on));
+ipcMain.handle("get-auto-launch", () => getAutoLaunch());
 
 app.whenReady().then(() => {
   createWindow();

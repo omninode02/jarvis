@@ -59,6 +59,8 @@ type DesktopBridge = {
   openExternal?: (url: string) => void;
   setVoiceShortcut?: (accel: string) => void;
   setPopoutOnExit?: (on: boolean) => void;
+  setAutoLaunch?: (on: boolean) => void;
+  onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
   onPopoutChange?: (cb: (on: boolean) => void) => () => void;
 };
@@ -939,19 +941,22 @@ function Index() {
   const shortcutVoiceRef = useRef(activateShortcutVoice);
   shortcutVoiceRef.current = activateShortcutVoice;
 
-  // Sync Electron global shortcut, close-to-popout setting, and desktop IPC listeners.
+  // Sync Electron global shortcut, close-to-popout, auto-launch, and desktop IPC listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
     bridge.setVoiceShortcut?.(settings.voiceShortcut);
     bridge.setPopoutOnExit?.(settings.popoutOnExit);
+    bridge.setAutoLaunch?.(settings.launchOnBoot);
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubPopout = bridge.onPopoutChange?.((on) => setDesktopPopout(Boolean(on)));
+    const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
     return () => {
       unsubVoice?.();
       unsubPopout?.();
+      unsubAuto?.();
     };
-  }, [settings.voiceShortcut, settings.popoutOnExit]);
+  }, [settings.voiceShortcut, settings.popoutOnExit, settings.launchOnBoot, setNow]);
 
   const openPopout = useCallback(async () => {
     const bridge = getDesktopBridge();

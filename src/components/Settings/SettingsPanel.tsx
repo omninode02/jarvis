@@ -384,6 +384,19 @@ export function SettingsPanel({
                 onCheckedChange={(v) => update("popoutOnExit", v)}
               />
             </div>
+            <div className="flex items-center justify-between rounded-xl border border-border p-3">
+              <div>
+                <p className="text-sm">Launch Jarvis on Windows Startup</p>
+                <p className="text-[0.65rem] text-muted-foreground">
+                  Starts the desktop app quietly in the system tray at Windows sign-in, ready for {settings.voiceShortcut.replace("CommandOrControl", "Ctrl")}.
+                </p>
+              </div>
+              <Switch
+                aria-label="Launch on Windows startup"
+                checked={settings.launchOnBoot}
+                onCheckedChange={(v) => update("launchOnBoot", v)}
+              />
+            </div>
             <Field label="Wake Phrase">
               <input
                 className={inputCls}
