@@ -34,8 +34,16 @@ import { useCloudSync } from "@/hooks/useCloudSync";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
-import { parseCommand, launch } from "@/services/automation";
-import { parseReminder, parseTimer, suggestNext, formatDue, type Suggestion } from "@/services/proactive";
+import { parseCommand, parseLocalUtility, launch } from "@/services/automation";
+import {
+  parseReminder,
+  parseTimer,
+  handleTaskCommand,
+  handleSystemStatusCommand,
+  suggestNext,
+  formatDue,
+  type Suggestion,
+} from "@/services/proactive";
 import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
 import { createCalendarTask, listCalendarTasks } from "@/lib/calendar.functions";
 
@@ -295,36 +303,66 @@ function Index() {
       }
 
 
-      const learned = memory.learnFrom(text);
-
       const cleaned = text
         .replace(new RegExp(`^(hey |ok |okay )?(${settings.assistantName}|jarvis)[,:!\\s]+`, "i"), "")
         .trim();
 
-      // Proactive: schedule timers & reminders locally, no round-trip needed.
-      const timerReq = parseTimer(cleaned || text);
-      if (timerReq) {
-        void requestDesktopAlertPermission();
-        reminders.add(timerReq.text, Date.now() + timerReq.durationMs, {
-          kind: "timer",
-          durationMs: timerReq.durationMs,
-        });
-        const reply = `Started ${timerReq.text} for ${formatDue(Date.now() + timerReq.durationMs)}.`;
-        push("assistant", reply);
-        say(reply);
-        setStats((s) => ({ ...s, responseMs: 12, search: "Timer" }));
-        return;
-      }
+      if (!image) {
+        // Zero-credit local utility routing (timers, reminders, tasks/notes, status, math/unit/tz/fx)
+        const timerReq = parseTimer(cleaned || text);
+        if (timerReq) {
+          void requestDesktopAlertPermission();
+          reminders.add(timerReq.text, Date.now() + timerReq.durationMs, {
+            kind: "timer",
+            durationMs: timerReq.durationMs,
+          });
+          const reply = `Started ${timerReq.text} for ${formatDue(Date.now() + timerReq.durationMs)}.`;
+          push("assistant", reply);
+          say(reply);
+          setStats((s) => ({ ...s, responseMs: 12, search: "Timer · 0 Credits" }));
+          return;
+        }
 
-      const reminder = parseReminder(cleaned || text);
-      if (reminder) {
-        void requestDesktopAlertPermission();
-        reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
-        const reply = `Scheduled: ${reminder.text} — in ${formatDue(reminder.dueAt)}.`;
-        push("assistant", reply);
-        say(reply);
-        setStats((s) => ({ ...s, responseMs: 12, search: "Automation" }));
-        return;
+        const reminder = parseReminder(cleaned || text);
+        if (reminder) {
+          void requestDesktopAlertPermission();
+          reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
+          const reply = `Scheduled: ${reminder.text} — in ${formatDue(reminder.dueAt)}.`;
+          push("assistant", reply);
+          say(reply);
+          setStats((s) => ({ ...s, responseMs: 12, search: "Reminder · 0 Credits" }));
+          return;
+        }
+
+        const taskCmd = handleTaskCommand(cleaned || text);
+        if (taskCmd) {
+          push("assistant", taskCmd.reply);
+          say(taskCmd.spoken ?? taskCmd.reply);
+          setStats((s) => ({ ...s, responseMs: 5, confidence: 100, search: taskCmd.tag }));
+          return;
+        }
+
+        const sysStatus = await handleSystemStatusCommand(cleaned || text, {
+          reminders: reminders.reminders,
+          online: diagnostics.online,
+          fps: diagnostics.fps,
+          avgTtfb: diagnostics.avgTtfb,
+          p95: diagnostics.p95,
+        });
+        if (sysStatus) {
+          push("assistant", sysStatus.reply);
+          say(sysStatus.spoken ?? sysStatus.reply);
+          setStats((s) => ({ ...s, responseMs: 8, confidence: 100, search: sysStatus.tag }));
+          return;
+        }
+
+        const utility = await parseLocalUtility(cleaned || text);
+        if (utility) {
+          push("assistant", utility.reply);
+          say(utility.spoken ?? utility.reply);
+          setStats((s) => ({ ...s, responseMs: 10, confidence: 100, search: utility.tag }));
+          return;
+        }
       }
 
       // Google Calendar: create tasks / read the agenda.
@@ -374,6 +412,7 @@ function Index() {
         return;
       }
 
+      const learned = memory.learnFrom(text);
       if (learned) toast.success(`Remembered: ${learned}`);
 
       setBusy(true);
@@ -629,7 +668,7 @@ function Index() {
         setBusy(false);
       }
     },
-    [busy, messages, push, say, record, reminders, memory, voice, voiceOn, settings.assistantName, settings.userName, settings.persona, settings.personaPreset, settings.echoUser, settings.providerOrder, settings.apiKeys, settings.providerModels, settings.webSearchEnabled, settings.searchApiKey],
+    [busy, messages, push, say, record, reminders, diagnostics, memory, voice, voiceOn, settings.assistantName, settings.userName, settings.persona, settings.personaPreset, settings.echoUser, settings.providerOrder, settings.apiKeys, settings.providerModels, settings.webSearchEnabled, settings.searchApiKey],
   );
 
   const regenerate = useCallback(() => {

@@ -194,3 +194,718 @@ export function launch(url: string): boolean {
   a.remove();
   return false;
 }
+
+export type LocalUtilityResult = {
+  reply: string;
+  spoken?: string | undefined;
+  tag: string;
+} | null;
+
+// ---------------------------------------------------------------------------
+// 1. Safe Recursive-Descent Math Evaluator (0 external deps, no eval)
+// ---------------------------------------------------------------------------
+
+type MathToken =
+  | { type: "num"; value: number }
+  | { type: "id"; value: string }
+  | { type: "op"; value: string };
+
+const MATH_CONSTS: Record<string, number> = {
+  pi: Math.PI,
+  e: Math.E,
+  tau: Math.PI * 2,
+};
+
+const MATH_FUNCS: Record<string, (...args: number[]) => number> = {
+  sqrt: (x) => Math.sqrt(x),
+  cbrt: (x) => Math.cbrt(x),
+  abs: (x) => Math.abs(x),
+  sin: (x) => Math.sin(x),
+  cos: (x) => Math.cos(x),
+  tan: (x) => Math.tan(x),
+  log: (x) => Math.log10(x),
+  log10: (x) => Math.log10(x),
+  ln: (x) => Math.log(x),
+  log2: (x) => Math.log2(x),
+  exp: (x) => Math.exp(x),
+  round: (x) => Math.round(x),
+  floor: (x) => Math.floor(x),
+  ceil: (x) => Math.ceil(x),
+  min: (...xs) => Math.min(...xs),
+  max: (...xs) => Math.max(...xs),
+};
+
+function tokenizeMath(expr: string): MathToken[] | null {
+  const out: MathToken[] = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let numStr = "";
+      let dots = 0;
+      while (i < expr.length && /[0-9._]/.test(expr[i]!)) {
+        const c = expr[i]!;
+        if (c === ".") dots++;
+        if (c !== "_") numStr += c;
+        i++;
+      }
+      if (dots > 1) return null;
+      const val = Number(numStr);
+      if (!Number.isFinite(val)) return null;
+      out.push({ type: "num", value: val });
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      let id = "";
+      while (i < expr.length && /[a-zA-Z0-9]/.test(expr[i]!)) {
+        id += expr[i]!.toLowerCase();
+        i++;
+      }
+      if (!(id in MATH_CONSTS) && !(id in MATH_FUNCS)) return null;
+      out.push({ type: "id", value: id });
+      continue;
+    }
+    if (ch === "*" && expr[i + 1] === "*") {
+      out.push({ type: "op", value: "^" });
+      i += 2;
+      continue;
+    }
+    if ("+-*/%^(),".includes(ch)) {
+      out.push({ type: "op", value: ch });
+      i++;
+      continue;
+    }
+    return null;
+  }
+  return out.length ? out : null;
+}
+
+function evalTokens(tokens: MathToken[]): number | null {
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const next = () => tokens[pos++];
+
+  const parseExpr = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+    while (peek()?.type === "op" && (peek()!.value === "+" || peek()!.value === "-")) {
+      const op = next()!.value;
+      const right = parseTerm();
+      if (right === null) return null;
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (): number | null => {
+    let left = parsePower();
+    if (left === null) return null;
+    while (
+      peek()?.type === "op" &&
+      (peek()!.value === "*" || peek()!.value === "/" || peek()!.value === "%")
+    ) {
+      const op = next()!.value;
+      const right = parsePower();
+      if (right === null) return null;
+      if ((op === "/" || op === "%") && right === 0) return null;
+      left = op === "*" ? left * right : op === "/" ? left / right : left % right;
+    }
+    return left;
+  };
+
+  const parsePower = (): number | null => {
+    const base = parseUnary();
+    if (base === null) return null;
+    if (peek()?.type === "op" && peek()!.value === "^") {
+      next();
+      const exp = parsePower();
+      if (exp === null) return null;
+      return Math.pow(base, exp);
+    }
+    return base;
+  };
+
+  const parseUnary = (): number | null => {
+    if (peek()?.type === "op" && (peek()!.value === "+" || peek()!.value === "-")) {
+      const op = next()!.value;
+      const val = parseUnary();
+      if (val === null) return null;
+      return op === "-" ? -val : val;
+    }
+    return parsePrimary();
+  };
+
+  const parsePrimary = (): number | null => {
+    const tok = peek();
+    if (!tok) return null;
+    if (tok.type === "num") {
+      next();
+      return tok.value;
+    }
+    if (tok.type === "op" && tok.value === "(") {
+      next();
+      const val = parseExpr();
+      if (val === null || peek()?.type !== "op" || peek()!.value !== ")") return null;
+      next();
+      return val;
+    }
+    if (tok.type === "id") {
+      next();
+      if (tok.value in MATH_CONSTS) return MATH_CONSTS[tok.value]!;
+      const fn = MATH_FUNCS[tok.value];
+      if (!fn || peek()?.type !== "op" || peek()!.value !== "(") return null;
+      next();
+      const args: number[] = [];
+      if (!(peek()?.type === "op" && peek()!.value === ")")) {
+        for (;;) {
+          const arg = parseExpr();
+          if (arg === null) return null;
+          args.push(arg);
+          if (peek()?.type === "op" && peek()!.value === ",") {
+            next();
+            continue;
+          }
+          break;
+        }
+      }
+      if (peek()?.type !== "op" || peek()!.value !== ")") return null;
+      next();
+      if (args.length === 0) return null;
+      return fn(...args);
+    }
+    return null;
+  };
+
+  const res = parseExpr();
+  if (res === null || pos !== tokens.length || !Number.isFinite(res)) return null;
+  return res;
+}
+
+function formatNumber(n: number): string {
+  if (Math.abs(n) < 1e-12) return "0";
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) return n.toLocaleString("en-US");
+  const rounded = Number(n.toPrecision(10));
+  return Math.abs(rounded) >= 1e9 || Math.abs(rounded) < 1e-5
+    ? rounded.toString()
+    : rounded.toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+
+function tryMath(raw: string): LocalUtilityResult {
+  const cleaned = raw
+    .trim()
+    .replace(/^(?:calc(?:ulate)?|compute|eval(?:uate)?|what(?:'s| is))\s+/i, "")
+    .replace(/[=?]+$/g, "")
+    .replace(/×/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/[−–]/g, "-")
+    .trim();
+  if (!cleaned) return null;
+
+  // "25% of 480"
+  const pctOf = /^([+-]?\d+(?:\.\d+)?)\s*%\s+of\s+([+-]?\d+(?:\.\d+)?)$/i.exec(cleaned);
+  if (pctOf) {
+    const p = Number(pctOf[1]);
+    const base = Number(pctOf[2]);
+    const val = (p / 100) * base;
+    const out = formatNumber(val);
+    return {
+      reply: `**${p}% of ${formatNumber(base)}** = \`${out}\``,
+      spoken: `${p} percent of ${base} is ${out}.`,
+      tag: "Local · Calculator",
+    };
+  }
+
+  // "1500 + 18%" or "1500 - 10%"
+  const pctDelta = /^([+-]?\d+(?:\.\d+)?)\s*([+-])\s*(\d+(?:\.\d+)?)\s*%$/.exec(cleaned);
+  if (pctDelta) {
+    const base = Number(pctDelta[1]);
+    const sign = pctDelta[2] === "-" ? -1 : 1;
+    const pct = Number(pctDelta[3]);
+    const val = base * (1 + (sign * pct) / 100);
+    const out = formatNumber(val);
+    return {
+      reply: `\`${cleaned}\` = \`${out}\``,
+      spoken: `The result is ${out}.`,
+      tag: "Local · Calculator",
+    };
+  }
+
+  // Avoid matching plain integers like "42" or dates like "2026-12-09" unless explicit math op/func exists.
+  const hasMathSignal =
+    /[+*/%^()]/.test(cleaned) || /\b(?:sqrt|cbrt|abs|sin|cos|tan|log|log10|ln|log2|exp|round|floor|ceil|min|max)\s*\(/i.test(cleaned);
+  if (!hasMathSignal || /^\d{4}-\d{1,2}-\d{1,2}$/.test(cleaned)) return null;
+
+  const tokens = tokenizeMath(cleaned);
+  if (!tokens) return null;
+  const value = evalTokens(tokens);
+  if (value === null) return null;
+
+  const out = formatNumber(value);
+  return {
+    reply: `\`${cleaned}\` = **${out}**`,
+    spoken: `${out}`,
+    tag: "Local · Calculator",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Unit Conversions
+// ---------------------------------------------------------------------------
+
+type LinearUnit = { group: "length" | "mass" | "volume" | "speed" | "data" | "time"; factor: number; label: string };
+
+const LINEAR_UNITS: Record<string, LinearUnit> = {
+  // length -> meters
+  mm: { group: "length", factor: 0.001, label: "mm" },
+  millimeter: { group: "length", factor: 0.001, label: "mm" },
+  millimeters: { group: "length", factor: 0.001, label: "mm" },
+  cm: { group: "length", factor: 0.01, label: "cm" },
+  centimeter: { group: "length", factor: 0.01, label: "cm" },
+  centimeters: { group: "length", factor: 0.01, label: "cm" },
+  m: { group: "length", factor: 1, label: "m" },
+  meter: { group: "length", factor: 1, label: "m" },
+  meters: { group: "length", factor: 1, label: "m" },
+  metre: { group: "length", factor: 1, label: "m" },
+  metres: { group: "length", factor: 1, label: "m" },
+  km: { group: "length", factor: 1000, label: "km" },
+  kilometer: { group: "length", factor: 1000, label: "km" },
+  kilometers: { group: "length", factor: 1000, label: "km" },
+  in: { group: "length", factor: 0.0254, label: "in" },
+  inch: { group: "length", factor: 0.0254, label: "in" },
+  inches: { group: "length", factor: 0.0254, label: "in" },
+  ft: { group: "length", factor: 0.3048, label: "ft" },
+  foot: { group: "length", factor: 0.3048, label: "ft" },
+  feet: { group: "length", factor: 0.3048, label: "ft" },
+  yd: { group: "length", factor: 0.9144, label: "yd" },
+  yard: { group: "length", factor: 0.9144, label: "yd" },
+  yards: { group: "length", factor: 0.9144, label: "yd" },
+  mi: { group: "length", factor: 1609.344, label: "mi" },
+  mile: { group: "length", factor: 1609.344, label: "mi" },
+  miles: { group: "length", factor: 1609.344, label: "mi" },
+  // mass -> grams
+  mg: { group: "mass", factor: 0.001, label: "mg" },
+  g: { group: "mass", factor: 1, label: "g" },
+  gram: { group: "mass", factor: 1, label: "g" },
+  grams: { group: "mass", factor: 1, label: "g" },
+  kg: { group: "mass", factor: 1000, label: "kg" },
+  kilogram: { group: "mass", factor: 1000, label: "kg" },
+  kilograms: { group: "mass", factor: 1000, label: "kg" },
+  oz: { group: "mass", factor: 28.349523125, label: "oz" },
+  ounce: { group: "mass", factor: 28.349523125, label: "oz" },
+  ounces: { group: "mass", factor: 28.349523125, label: "oz" },
+  lb: { group: "mass", factor: 453.59237, label: "lb" },
+  lbs: { group: "mass", factor: 453.59237, label: "lb" },
+  pound: { group: "mass", factor: 453.59237, label: "lb" },
+  pounds: { group: "mass", factor: 453.59237, label: "lb" },
+  tonne: { group: "mass", factor: 1_000_000, label: "t" },
+  tonnes: { group: "mass", factor: 1_000_000, label: "t" },
+  // volume -> milliliters
+  ml: { group: "volume", factor: 1, label: "mL" },
+  l: { group: "volume", factor: 1000, label: "L" },
+  liter: { group: "volume", factor: 1000, label: "L" },
+  liters: { group: "volume", factor: 1000, label: "L" },
+  litre: { group: "volume", factor: 1000, label: "L" },
+  litres: { group: "volume", factor: 1000, label: "L" },
+  cup: { group: "volume", factor: 236.5882365, label: "cups" },
+  cups: { group: "volume", factor: 236.5882365, label: "cups" },
+  gal: { group: "volume", factor: 3785.411784, label: "gal" },
+  gallon: { group: "volume", factor: 3785.411784, label: "gal" },
+  gallons: { group: "volume", factor: 3785.411784, label: "gal" },
+  // speed -> m/s
+  "m/s": { group: "speed", factor: 1, label: "m/s" },
+  ms: { group: "speed", factor: 1, label: "m/s" },
+  "km/h": { group: "speed", factor: 1 / 3.6, label: "km/h" },
+  kmh: { group: "speed", factor: 1 / 3.6, label: "km/h" },
+  kph: { group: "speed", factor: 1 / 3.6, label: "km/h" },
+  mph: { group: "speed", factor: 0.44704, label: "mph" },
+  knot: { group: "speed", factor: 0.514444, label: "knots" },
+  knots: { group: "speed", factor: 0.514444, label: "knots" },
+  // data -> bytes (binary base 1024)
+  b: { group: "data", factor: 1, label: "B" },
+  byte: { group: "data", factor: 1, label: "B" },
+  bytes: { group: "data", factor: 1, label: "B" },
+  kb: { group: "data", factor: 1024, label: "KB" },
+  kilobyte: { group: "data", factor: 1024, label: "KB" },
+  kilobytes: { group: "data", factor: 1024, label: "KB" },
+  mb: { group: "data", factor: 1024 ** 2, label: "MB" },
+  megabyte: { group: "data", factor: 1024 ** 2, label: "MB" },
+  megabytes: { group: "data", factor: 1024 ** 2, label: "MB" },
+  gb: { group: "data", factor: 1024 ** 3, label: "GB" },
+  gigabyte: { group: "data", factor: 1024 ** 3, label: "GB" },
+  gigabytes: { group: "data", factor: 1024 ** 3, label: "GB" },
+  tb: { group: "data", factor: 1024 ** 4, label: "TB" },
+  terabyte: { group: "data", factor: 1024 ** 4, label: "TB" },
+  terabytes: { group: "data", factor: 1024 ** 4, label: "TB" },
+  // time -> seconds
+  sec: { group: "time", factor: 1, label: "s" },
+  secs: { group: "time", factor: 1, label: "s" },
+  second: { group: "time", factor: 1, label: "s" },
+  seconds: { group: "time", factor: 1, label: "s" },
+  min: { group: "time", factor: 60, label: "min" },
+  mins: { group: "time", factor: 60, label: "min" },
+  minute: { group: "time", factor: 60, label: "min" },
+  minutes: { group: "time", factor: 60, label: "min" },
+  hr: { group: "time", factor: 3600, label: "hr" },
+  hrs: { group: "time", factor: 3600, label: "hr" },
+  hour: { group: "time", factor: 3600, label: "hr" },
+  hours: { group: "time", factor: 3600, label: "hr" },
+  day: { group: "time", factor: 86400, label: "days" },
+  days: { group: "time", factor: 86400, label: "days" },
+  week: { group: "time", factor: 604800, label: "weeks" },
+  weeks: { group: "time", factor: 604800, label: "weeks" },
+};
+
+function normTempUnit(u: string): "C" | "F" | "K" | null {
+  const s = u.toLowerCase().replace(/^°/, "");
+  if (s === "c" || s === "celsius" || s === "degc") return "C";
+  if (s === "f" || s === "fahrenheit" || s === "degf") return "F";
+  if (s === "k" || s === "kelvin") return "K";
+  return null;
+}
+
+function tryUnitConversion(raw: string): LocalUtilityResult {
+  const m =
+    /^(?:convert\s+)?([+-]?\d+(?:\.\d+)?)\s*([a-zA-Z°/]+)\s+(?:to|in|into|as)\s+([a-zA-Z°/]+)$/i.exec(
+      raw.trim().replace(/[?!.]+$/, ""),
+    );
+  if (!m) return null;
+
+  const amount = Number(m[1]);
+  const fromRaw = m[2]!;
+  const toRaw = m[3]!;
+  if (!Number.isFinite(amount)) return null;
+
+  // Temperature
+  const tFrom = normTempUnit(fromRaw);
+  const tTo = normTempUnit(toRaw);
+  if (tFrom && tTo) {
+    const cVal = tFrom === "C" ? amount : tFrom === "F" ? ((amount - 32) * 5) / 9 : amount - 273.15;
+    const out = tTo === "C" ? cVal : tTo === "F" ? (cVal * 9) / 5 + 32 : cVal + 273.15;
+    const fmt = formatNumber(out);
+    const suf = (u: "C" | "F" | "K") => (u === "K" ? "K" : `°${u}`);
+    return {
+      reply: `**${formatNumber(amount)} ${suf(tFrom)}** = **${fmt} ${suf(tTo)}**`,
+      spoken: `${amount} degrees ${tFrom} is ${fmt} degrees ${tTo}.`,
+      tag: "Local · Converter",
+    };
+  }
+
+  const uFrom = LINEAR_UNITS[fromRaw.toLowerCase()];
+  const uTo = LINEAR_UNITS[toRaw.toLowerCase()];
+  if (uFrom && uTo && uFrom.group === uTo.group) {
+    const converted = (amount * uFrom.factor) / uTo.factor;
+    const fmt = formatNumber(converted);
+    return {
+      reply: `**${formatNumber(amount)} ${uFrom.label}** = **${fmt} ${uTo.label}**`,
+      spoken: `${amount} ${uFrom.label} is ${fmt} ${uTo.label}.`,
+      tag: "Local · Converter",
+    };
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Timezone Conversions & Live World Time (Intl.DateTimeFormat)
+// ---------------------------------------------------------------------------
+
+const TIMEZONES: Record<string, { iana: string; label: string }> = {
+  ist: { iana: "Asia/Kolkata", label: "IST (Asia/Kolkata)" },
+  india: { iana: "Asia/Kolkata", label: "IST (India)" },
+  kolkata: { iana: "Asia/Kolkata", label: "IST (Kolkata)" },
+  delhi: { iana: "Asia/Kolkata", label: "IST (Delhi)" },
+  mumbai: { iana: "Asia/Kolkata", label: "IST (Mumbai)" },
+  bangalore: { iana: "Asia/Kolkata", label: "IST (Bangalore)" },
+  pst: { iana: "America/Los_Angeles", label: "PT (Los Angeles)" },
+  pdt: { iana: "America/Los_Angeles", label: "PT (Los Angeles)" },
+  pt: { iana: "America/Los_Angeles", label: "PT (Los Angeles)" },
+  la: { iana: "America/Los_Angeles", label: "PT (Los Angeles)" },
+  sf: { iana: "America/Los_Angeles", label: "PT (San Francisco)" },
+  est: { iana: "America/New_York", label: "ET (New York)" },
+  edt: { iana: "America/New_York", label: "ET (New York)" },
+  et: { iana: "America/New_York", label: "ET (New York)" },
+  nyc: { iana: "America/New_York", label: "ET (New York)" },
+  newyork: { iana: "America/New_York", label: "ET (New York)" },
+  cst: { iana: "America/Chicago", label: "CT (Chicago)" },
+  cdt: { iana: "America/Chicago", label: "CT (Chicago)" },
+  ct: { iana: "America/Chicago", label: "CT (Chicago)" },
+  mst: { iana: "America/Denver", label: "MT (Denver)" },
+  mdt: { iana: "America/Denver", label: "MT (Denver)" },
+  mt: { iana: "America/Denver", label: "MT (Denver)" },
+  utc: { iana: "UTC", label: "UTC" },
+  gmt: { iana: "UTC", label: "GMT/UTC" },
+  uk: { iana: "Europe/London", label: "London" },
+  bst: { iana: "Europe/London", label: "London" },
+  london: { iana: "Europe/London", label: "London" },
+  cet: { iana: "Europe/Berlin", label: "CET (Berlin)" },
+  cest: { iana: "Europe/Berlin", label: "CEST (Berlin)" },
+  paris: { iana: "Europe/Paris", label: "Paris" },
+  berlin: { iana: "Europe/Berlin", label: "Berlin" },
+  dubai: { iana: "Asia/Dubai", label: "Dubai (GST)" },
+  gst: { iana: "Asia/Dubai", label: "Dubai (GST)" },
+  singapore: { iana: "Asia/Singapore", label: "Singapore (SGT)" },
+  sgt: { iana: "Asia/Singapore", label: "Singapore (SGT)" },
+  tokyo: { iana: "Asia/Tokyo", label: "Tokyo (JST)" },
+  jst: { iana: "Asia/Tokyo", label: "Tokyo (JST)" },
+  sydney: { iana: "Australia/Sydney", label: "Sydney (AET)" },
+  aest: { iana: "Australia/Sydney", label: "Sydney (AET)" },
+  aedt: { iana: "Australia/Sydney", label: "Sydney (AET)" },
+};
+
+function findTz(token: string) {
+  return TIMEZONES[token.toLowerCase().replace(/[^a-z]/g, "")] ?? null;
+}
+
+function formatInZone(date: Date, iana: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}
+
+/** Iteratively resolve a target wall-clock hour/minute in an IANA timezone for today. */
+function wallTimeToUtc(hour24: number, minute: number, iana: string): Date {
+  const now = new Date();
+  let guess = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour24, minute, 0);
+  const partsFmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: iana,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    const parts = Object.fromEntries(partsFmt.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+    const gh = Number(parts["hour"]) % 24;
+    const gm = Number(parts["minute"]);
+    const diffMin = hour24 * 60 + minute - (gh * 60 + gm);
+    // Keep same-day delta within [-720, +720]
+    const wrapped = diffMin > 720 ? diffMin - 1440 : diffMin < -720 ? diffMin + 1440 : diffMin;
+    guess += wrapped * 60_000;
+  }
+  return new Date(guess);
+}
+
+function tryTimezone(raw: string): LocalUtilityResult {
+  const cleaned = raw.trim().replace(/[?!.]+$/, "");
+
+  // "what time in Tokyo" / "time in London"
+  const cityNow = /^(?:what(?:'s| is)(?: the)?\s+)?(?:current\s+)?time(?:\s+is\s+it)?\s+in\s+([a-zA-Z\s]+)$/i.exec(cleaned);
+  if (cityNow?.[1]) {
+    const tz = findTz(cityNow[1]);
+    if (!tz) return null;
+    const formatted = formatInZone(new Date(), tz.iana);
+    return {
+      reply: `**${tz.label}:** ${formatted}`,
+      spoken: `In ${tz.label}, it is ${formatted}.`,
+      tag: "Local · World Clock",
+    };
+  }
+
+  // "IST to PST" or "convert 3:30 pm IST to EST" or "14:00 UTC in IST"
+  const conv =
+    /^(?:convert\s+)?(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+)?([a-zA-Z\s]+?)\s+(?:to|in|into)\s+([a-zA-Z\s]+)$/i.exec(
+      cleaned,
+    );
+  if (!conv) return null;
+
+  const fromTz = findTz(conv[4] ?? "");
+  const toTz = findTz(conv[5] ?? "");
+  if (!fromTz || !toTz) return null;
+
+  let instant = new Date();
+  if (conv[1]) {
+    let hour = Number(conv[1]);
+    const minute = Number(conv[2] ?? 0);
+    const meridiem = conv[3]?.toLowerCase();
+    if (hour > 23 || minute > 59) return null;
+    if (meridiem === "pm" && hour < 12) hour += 12;
+    if (meridiem === "am" && hour === 12) hour = 0;
+    instant = wallTimeToUtc(hour, minute, fromTz.iana);
+  }
+
+  const fromStr = formatInZone(instant, fromTz.iana);
+  const toStr = formatInZone(instant, toTz.iana);
+  return {
+    reply: `**${fromTz.label}:** ${fromStr}\n**${toTz.label}:** ${toStr}`,
+    spoken: `${fromStr} in ${fromTz.label} is ${toStr} in ${toTz.label}.`,
+    tag: "Local · Timezone",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. Currency Conversions (free keyless open.er-api + 6h localStorage cache)
+// ---------------------------------------------------------------------------
+
+const FX_CACHE_KEY = "rakz.assistant.fx.v1";
+const FX_TTL_MS = 6 * 3600_000;
+
+const CURRENCY_CODES: Record<string, string> = {
+  $: "USD",
+  usd: "USD",
+  dollar: "USD",
+  dollars: "USD",
+  "₹": "INR",
+  rs: "INR",
+  inr: "INR",
+  rupee: "INR",
+  rupees: "INR",
+  "€": "EUR",
+  eur: "EUR",
+  euro: "EUR",
+  euros: "EUR",
+  "£": "GBP",
+  gbp: "GBP",
+  pound: "GBP",
+  pounds: "GBP",
+  "¥": "JPY",
+  jpy: "JPY",
+  yen: "JPY",
+  aud: "AUD",
+  cad: "CAD",
+  chf: "CHF",
+  cny: "CNY",
+  rmb: "CNY",
+  sgd: "SGD",
+  aed: "AED",
+  sar: "SAR",
+  krw: "KRW",
+  hkd: "HKD",
+  nzd: "NZD",
+  brl: "BRL",
+  mxn: "MXN",
+  zar: "ZAR",
+  thb: "THB",
+  myr: "MYR",
+  idr: "IDR",
+  php: "PHP",
+  vnd: "VND",
+  try: "TRY",
+  pln: "PLN",
+};
+
+type FxCacheEntry = { rates: Record<string, number>; updatedAt: string; fetchedAt: number };
+
+async function getFxRate(base: string): Promise<FxCacheEntry | null> {
+  try {
+    const raw = localStorage.getItem(FX_CACHE_KEY);
+    if (raw) {
+      const store = JSON.parse(raw) as Record<string, FxCacheEntry>;
+      const cached = store[base];
+      if (cached && Date.now() - cached.fetchedAt < FX_TTL_MS) return cached;
+    }
+  } catch {
+    /* ignore cache read */
+  }
+
+  try {
+    const res = await fetch(`https://open.er-api.com/v6/latest/${encodeURIComponent(base)}`);
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      result?: string;
+      time_last_update_utc?: string;
+      rates?: Record<string, number>;
+    };
+    if (data.result !== "success" || !data.rates) return null;
+    const entry: FxCacheEntry = {
+      rates: data.rates,
+      updatedAt: data.time_last_update_utc ?? "latest",
+      fetchedAt: Date.now(),
+    };
+    try {
+      const prev = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || "{}") as Record<string, FxCacheEntry>;
+      prev[base] = entry;
+      localStorage.setItem(FX_CACHE_KEY, JSON.stringify(prev));
+    } catch {
+      /* ignore quota */
+    }
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+async function tryCurrency(raw: string): Promise<LocalUtilityResult> {
+  const cleaned = raw.trim().replace(/[?!.]+$/, "");
+  const symMatch =
+    /^(?:convert\s+)?([$₹€£¥])\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s+(?:to|in|into)\s+([a-zA-Z]{3}|[$₹€£¥]|dollars?|rupees?|euros?|pounds?|yen)$/i.exec(
+      cleaned,
+    );
+  const codeMatch =
+    /^(?:convert\s+)?(\d+(?:,\d{3})*(?:\.\d+)?)\s*([a-zA-Z]{2,8}|[$₹€£¥])\s+(?:to|in|into)\s+([a-zA-Z]{2,8}|[$₹€£¥])$/i.exec(
+      cleaned,
+    );
+  const match = symMatch || codeMatch;
+  if (!match) return null;
+
+  const numStr = (symMatch ? symMatch[2] : codeMatch![1])!.replace(/,/g, "");
+  const fromToken = (symMatch ? symMatch[1] : codeMatch![2])!.toLowerCase();
+  const toToken = match[3]!.toLowerCase();
+  const amount = Number(numStr);
+  const from = CURRENCY_CODES[fromToken];
+  const to = CURRENCY_CODES[toToken];
+  if (!Number.isFinite(amount) || !from || !to) return null;
+
+  if (from === to) {
+    return {
+      reply: `**${formatNumber(amount)} ${from}** = **${formatNumber(amount)} ${to}**`,
+      spoken: `${amount} ${from}.`,
+      tag: "Local · Currency",
+    };
+  }
+
+  const fx = await getFxRate(from);
+  const rate = fx?.rates[to];
+  if (!fx || typeof rate !== "number") {
+    return {
+      reply: `Unable to fetch live FX rate for **${from} → ${to}** right now (offline or rate service unreachable).`,
+      spoken: `Currency lookup is offline right now.`,
+      tag: "Local · Currency",
+    };
+  }
+
+  const converted = amount * rate;
+  const formattedOut = converted.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return {
+    reply: `**${formatNumber(amount)} ${from}** = **${formattedOut} ${to}**\n• Rate: \`1 ${from} = ${rate.toFixed(4)} ${to}\` (0 LLM credits)`,
+    spoken: `${amount} ${from} is approximately ${formattedOut} ${to}.`,
+    tag: "Local · Currency",
+  };
+}
+
+/**
+ * Resolves math expressions, unit conversions, timezone queries, and currency conversions
+ * locally with 0 LLM API calls.
+ */
+export async function parseLocalUtility(raw: string): Promise<LocalUtilityResult> {
+  const text = raw.trim();
+  if (!text) return null;
+
+  const tz = tryTimezone(text);
+  if (tz) return tz;
+
+  const unit = tryUnitConversion(text);
+  if (unit) return unit;
+
+  const fx = await tryCurrency(text);
+  if (fx) return fx;
+
+  const math = tryMath(text);
+  if (math) return math;
+
+  return null;
+}

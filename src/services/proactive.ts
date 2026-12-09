@@ -172,3 +172,340 @@ export function briefingSuggestion(date = new Date()): Suggestion {
   if (h < 17) return { label: "Afternoon check-in", command: "What should I prioritise for the rest of today?" };
   return { label: "Evening wrap-up", command: "Wrap up my day and suggest one thing to prep for tomorrow." };
 }
+
+// ---------------------------------------------------------------------------
+// Persistent Local Tasks & Notes (0 LLM credits, stored in localStorage)
+// ---------------------------------------------------------------------------
+
+export type LocalTaskItem = {
+  id: string;
+  text: string;
+  kind: "task" | "note";
+  done: boolean;
+  createdAt: number;
+};
+
+const TASKS_KEY = "rakz.assistant.tasks.v1";
+
+export function loadLocalTasks(): LocalTaskItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(TASKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LocalTaskItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalTasks(items: LocalTaskItem[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(TASKS_KEY, JSON.stringify(items));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function formatTaskList(items: LocalTaskItem[], filterKind?: "task" | "note"): string {
+  const list = filterKind ? items.filter((i) => i.kind === filterKind) : items;
+  if (list.length === 0) {
+    return filterKind === "note"
+      ? "You have no saved notes yet. Say `note: <text>` to save one."
+      : "Your task list is empty. Say `add <item> to my tasks` to add one.";
+  }
+  const label = filterKind === "note" ? "Saved Notes" : filterKind === "task" ? "Tasks" : "Tasks & Notes";
+  const lines = list.map((item, idx) => {
+    if (item.kind === "note") return `${idx + 1}. [Note] ${item.text}`;
+    return `${idx + 1}. [${item.done ? "x" : " "}] ${item.text}`;
+  });
+  return `**${label} (${list.length}):**\n${lines.join("\n")}`;
+}
+
+function findItemIndex(items: LocalTaskItem[], target: string, filterKind?: "task" | "note"): number {
+  const num = /^#?(\d+)$/.exec(target.trim());
+  const pool = filterKind ? items.filter((i) => i.kind === filterKind) : items;
+  if (num?.[1]) {
+    const pick = pool[Number(num[1]) - 1];
+    return pick ? items.findIndex((i) => i.id === pick.id) : -1;
+  }
+  const q = target.trim().toLowerCase();
+  return items.findIndex(
+    (i) => (!filterKind || i.kind === filterKind) && i.text.toLowerCase().includes(q),
+  );
+}
+
+/** Handles local tasks and quick notes ("add milk to my tasks", "show tasks", "note: ...", etc.). */
+export function handleTaskCommand(
+  raw: string,
+): { reply: string; spoken?: string | undefined; tag: string } | null {
+  const text = raw.trim();
+  const low = text.toLowerCase().replace(/[.!?]+$/, "");
+
+  // List tasks / notes
+  if (/^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?(?:tasks?|to-?dos?)$/i.test(low) || low === "tasks" || low === "todo" || low === "to-do") {
+    const items = loadLocalTasks();
+    const openCount = items.filter((i) => i.kind === "task" && !i.done).length;
+    return {
+      reply: formatTaskList(items, "task"),
+      spoken: openCount ? `You have ${openCount} open tasks.` : "Your task list is empty.",
+      tag: "Local · Tasks",
+    };
+  }
+  if (/^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?notes$/i.test(low) || low === "notes") {
+    const items = loadLocalTasks();
+    const count = items.filter((i) => i.kind === "note").length;
+    return {
+      reply: formatTaskList(items, "note"),
+      spoken: count ? `You have ${count} saved notes.` : "No saved notes yet.",
+      tag: "Local · Notes",
+    };
+  }
+  if (/^(?:show|list)\s+(?:tasks\s+and\s+notes|notes\s+and\s+tasks)$/i.test(low)) {
+    const items = loadLocalTasks();
+    return {
+      reply: formatTaskList(items),
+      spoken: `You have ${items.length} saved items.`,
+      tag: "Local · Tasks",
+    };
+  }
+
+  // Clear completed / all tasks or notes
+  if (/^(?:clear|remove|delete)\s+(?:all\s+)?(?:done|completed)\s+tasks?$/i.test(low)) {
+    const items = loadLocalTasks();
+    const kept = items.filter((i) => !(i.kind === "task" && i.done));
+    const removed = items.length - kept.length;
+    saveLocalTasks(kept);
+    return {
+      reply: removed ? `Cleared **${removed}** completed task(s).` : "No completed tasks to clear.",
+      spoken: removed ? `Cleared ${removed} completed tasks.` : "No completed tasks to clear.",
+      tag: "Local · Tasks",
+    };
+  }
+  if (/^(?:clear|delete)\s+(?:all\s+)?(?:my\s+)?tasks$/i.test(low)) {
+    const items = loadLocalTasks().filter((i) => i.kind !== "task");
+    saveLocalTasks(items);
+    return { reply: "Cleared all tasks.", spoken: "Cleared all tasks.", tag: "Local · Tasks" };
+  }
+  if (/^(?:clear|delete)\s+(?:all\s+)?(?:my\s+)?notes$/i.test(low)) {
+    const items = loadLocalTasks().filter((i) => i.kind !== "note");
+    saveLocalTasks(items);
+    return { reply: "Cleared all notes.", spoken: "Cleared all notes.", tag: "Local · Notes" };
+  }
+
+  // Complete / check off a task
+  const doneMatch =
+    /^(?:complete|finish|done|check off|mark(?:\s+done)?)\s+(?:task\s+)?(.+?)(?:\s+as\s+done|\s+done)?$/i.exec(
+      text,
+    );
+  if (doneMatch?.[1]) {
+    const items = loadLocalTasks();
+    const idx = findItemIndex(items, doneMatch[1], "task");
+    if (idx >= 0) {
+      const target = items[idx]!;
+      items[idx] = { ...target, done: true };
+      saveLocalTasks(items);
+      return {
+        reply: `Completed task: ~~${target.text}~~`,
+        spoken: `Marked ${target.text} as done.`,
+        tag: "Local · Tasks",
+      };
+    }
+    if (/^(?:task\s+)?#?\d+$/i.test(doneMatch[1].trim())) {
+      return { reply: `Task ${doneMatch[1]} not found.`, tag: "Local · Tasks" };
+    }
+  }
+
+  // Delete single task or note
+  const delMatch = /^(?:delete|remove)\s+(task|note)\s+(.+)$/i.exec(text);
+  if (delMatch?.[1] && delMatch[2]) {
+    const kind = delMatch[1].toLowerCase() as "task" | "note";
+    const items = loadLocalTasks();
+    const idx = findItemIndex(items, delMatch[2], kind);
+    if (idx < 0) {
+      return { reply: `Could not find ${kind} "${delMatch[2]}".`, tag: "Local · Tasks" };
+    }
+    const [removed] = items.splice(idx, 1);
+    saveLocalTasks(items);
+    return {
+      reply: `Removed ${kind}: **${removed!.text}**`,
+      spoken: `Removed ${removed!.text}.`,
+      tag: kind === "note" ? "Local · Notes" : "Local · Tasks",
+    };
+  }
+
+  // Add note: "note: ...", "add note ...", "save note ..."
+  const addNote =
+    /^(?:note\s*:\s*|add\s+(?:a\s+)?note\s*:?\s+|save\s+(?:a\s+)?note\s*:?\s+|take\s+(?:a\s+)?note\s*:?\s+)(.+)$/i.exec(
+      text,
+    );
+  if (addNote?.[1]) {
+    const noteText = addNote[1].trim();
+    const items = loadLocalTasks();
+    items.push({
+      id: crypto.randomUUID(),
+      text: noteText,
+      kind: "note",
+      done: false,
+      createdAt: Date.now(),
+    });
+    saveLocalTasks(items);
+    return {
+      reply: `Saved note: **${noteText}**`,
+      spoken: `Saved note: ${noteText}.`,
+      tag: "Local · Notes",
+    };
+  }
+
+  // Add task: "add milk to my tasks", "add task ...", "todo: ..."
+  const addToTasks =
+    /^add\s+(.+?)\s+to\s+(?:my\s+)?(?:tasks?|to-?do(?:\s+list)?|notes?)$/i.exec(text);
+  if (addToTasks?.[1]) {
+    const isNote = /\bnotes?$/i.test(text);
+    const body = addToTasks[1].trim();
+    const items = loadLocalTasks();
+    items.push({
+      id: crypto.randomUUID(),
+      text: body,
+      kind: isNote ? "note" : "task",
+      done: false,
+      createdAt: Date.now(),
+    });
+    saveLocalTasks(items);
+    return {
+      reply: isNote ? `Saved note: **${body}**` : `Added task: **${body}**`,
+      spoken: isNote ? `Saved note ${body}.` : `Added ${body} to your tasks.`,
+      tag: isNote ? "Local · Notes" : "Local · Tasks",
+    };
+  }
+
+  const addDirect = /^(?:add\s+(?:a\s+)?task\s*:?\s+|to-?do\s*:\s*)(.+)$/i.exec(text);
+  if (addDirect?.[1]) {
+    const body = addDirect[1].trim();
+    const items = loadLocalTasks();
+    items.push({
+      id: crypto.randomUUID(),
+      text: body,
+      kind: "task",
+      done: false,
+      createdAt: Date.now(),
+    });
+    saveLocalTasks(items);
+    return {
+      reply: `Added task: **${body}**`,
+      spoken: `Added ${body} to your tasks.`,
+      tag: "Local · Tasks",
+    };
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Instant System Status (Battery, Network Speed, Active Timers)
+// ---------------------------------------------------------------------------
+
+export type SystemStatusContext = {
+  reminders: Reminder[];
+  online: boolean;
+  fps: number;
+  avgTtfb: number;
+  p95: number;
+};
+
+type BatteryManagerLike = { level: number; charging: boolean; chargingTime: number; dischargingTime: number };
+type NetworkInfoLike = { effectiveType?: string; downlink?: number; rtt?: number; saveData?: boolean };
+
+async function readBatteryLine(): Promise<string> {
+  if (typeof navigator === "undefined" || !("getBattery" in navigator)) {
+    return "Battery: API not supported in this browser (try Chrome/Edge/Electron).";
+  }
+  try {
+    const getBattery = (navigator as Navigator & { getBattery: () => Promise<BatteryManagerLike> }).getBattery;
+    const b = await getBattery();
+    const pct = Math.round(b.level * 100);
+    const state = b.charging ? "Charging" : "On battery";
+    const remSec = b.charging ? b.chargingTime : b.dischargingTime;
+    const eta =
+      Number.isFinite(remSec) && remSec > 0
+        ? ` · ${Math.floor(remSec / 3600)}h ${Math.floor((remSec % 3600) / 60)}m ${b.charging ? "to full" : "left"}`
+        : "";
+    return `Battery: **${pct}%** (${state}${eta})`;
+  } catch {
+    return "Battery: status unavailable.";
+  }
+}
+
+function readNetworkLine(ctx: SystemStatusContext): string {
+  const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { connection?: NetworkInfoLike }) : undefined;
+  const conn = nav?.connection;
+  const parts = [ctx.online ? "**Online**" : "**Offline**"];
+  if (conn?.effectiveType) parts.push(conn.effectiveType.toUpperCase());
+  if (typeof conn?.downlink === "number" && conn.downlink > 0) parts.push(`${conn.downlink} Mbps downlink`);
+  if (typeof conn?.rtt === "number" && conn.rtt > 0) parts.push(`${conn.rtt} ms RTT`);
+  if (ctx.avgTtfb > 0) parts.push(`AI TTFB avg ${ctx.avgTtfb} ms`);
+  return `Network: ${parts.join(" · ")}`;
+}
+
+function formatTimersBlock(reminders: Reminder[]): { reply: string; spoken: string } {
+  const now = Date.now();
+  const active = reminders.filter((r) => !r.fired && r.dueAt > now).sort((a, b) => a.dueAt - b.dueAt);
+  if (active.length === 0) {
+    return {
+      reply: "Active Timers & Reminders: **None running.**",
+      spoken: "No active timers or reminders.",
+    };
+  }
+  const lines = active.map(
+    (r, i) => `${i + 1}. **${r.text}** (${r.kind === "timer" ? "Timer" : "Reminder"}) — \`${formatCountdown(r.dueAt, now)}\` left`,
+  );
+  return {
+    reply: `**Active Timers & Reminders (${active.length}):**\n${lines.join("\n")}`,
+    spoken: `You have ${active.length} active timer or reminder. Next is ${active[0]!.text} in ${formatDue(active[0]!.dueAt)}.`,
+  };
+}
+
+/** Handles instant 0-credit queries for battery, network speed, active timers, and system status. */
+export async function handleSystemStatusCommand(
+  raw: string,
+  ctx: SystemStatusContext,
+): Promise<{ reply: string; spoken?: string | undefined; tag: string } | null> {
+  const low = raw.trim().toLowerCase().replace(/[?!.]+$/, "");
+  if (!low) return null;
+
+  if (/^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?battery(?:\s+status|\s+level|\s+percentage)?$/i.test(low)) {
+    const line = await readBatteryLine();
+    return { reply: line, spoken: line.replace(/\*\*/g, ""), tag: "Local · Battery" };
+  }
+
+  if (/^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?(?:network(?:\s+speed|\s+status)?|internet(?:\s+speed)?|wifi(?:\s+status)?|connection(?:\s+status)?)$/i.test(low)) {
+    const line = readNetworkLine(ctx);
+    return { reply: line, spoken: line.replace(/\*\*/g, ""), tag: "Local · Network" };
+  }
+
+  if (/^(?:show\s+|list\s+|check\s+|what are\s+(?:my\s+)?)?(?:active\s+)?(?:timers?|reminders?|countdowns?)$/i.test(low)) {
+    const res = formatTimersBlock(ctx.reminders);
+    return { ...res, tag: "Local · Timers" };
+  }
+
+  if (/^(?:show\s+|check\s+)?(?:system\s+status|device\s+status|status)$/i.test(low)) {
+    const [bat, net, timers] = [await readBatteryLine(), readNetworkLine(ctx), formatTimersBlock(ctx.reminders)];
+    const openTasks = loadLocalTasks().filter((t) => t.kind === "task" && !t.done).length;
+    const reply = [
+      `**System Status (0 LLM credits)**`,
+      `• ${bat}`,
+      `• ${net}`,
+      `• Performance: **${ctx.fps} FPS**`,
+      `• Open Tasks: **${openTasks}**`,
+      `• ${timers.reply.replace(/^\*\*Active Timers & Reminders[^*]*\*\*:\n?/, "Timers: ")}`,
+    ].join("\n");
+    return {
+      reply,
+      spoken: `${bat.replace(/\*\*/g, "")}. ${ctx.online ? "Online" : "Offline"}. ${openTasks} open tasks.`,
+      tag: "Local · System",
+    };
+  }
+
+  return null;
+}
