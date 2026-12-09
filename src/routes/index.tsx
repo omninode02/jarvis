@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
 import { LiveMode } from "@/components/Live/LiveMode";
@@ -8,6 +9,7 @@ import { type AiStats } from "@/components/Stats/StatsSidebar";
 import { SideDrawer } from "@/components/Hud/SideDrawer";
 import { ProactiveBar } from "@/components/Proactive/ProactiveBar";
 import { FocusTimerPill } from "@/components/Proactive/FocusTimerPill";
+import { FloatingPopout } from "@/components/Proactive/FloatingPopout";
 import { Orb } from "@/components/Orb/Orb";
 import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
@@ -48,6 +50,51 @@ import {
 } from "@/services/proactive";
 import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
 import { createCalendarTask, listCalendarTasks } from "@/lib/calendar.functions";
+
+type DesktopBridge = {
+  isDesktop?: boolean;
+  setLiveMini?: (on: boolean) => void;
+  setPopout?: (on: boolean) => void;
+  hideToTray?: () => void;
+  openExternal?: (url: string) => void;
+  setVoiceShortcut?: (accel: string) => void;
+  setPopoutOnExit?: (on: boolean) => void;
+  onHotkeyVoice?: (cb: () => void) => () => void;
+  onPopoutChange?: (cb: (on: boolean) => void) => () => void;
+};
+
+type PipWindowApi = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
+
+function getDesktopBridge(): DesktopBridge | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { jarvisDesktop?: DesktopBridge }).jarvisDesktop;
+}
+
+function getPipApi(): PipWindowApi | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { documentPictureInPicture?: PipWindowApi }).documentPictureInPicture;
+}
+
+function formatShortcutLabel(accel: string): string {
+  return accel
+    .replace("CommandOrControl", "Ctrl")
+    .replace(/\+/g, "+");
+}
+
+function matchesShortcut(e: KeyboardEvent, accel: string): boolean {
+  const key = e.key.toLowerCase();
+  switch (accel) {
+    case "Alt+J":
+      return e.altKey && !e.ctrlKey && !e.metaKey && key === "j";
+    case "Alt+Space":
+      return e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Space";
+    case "CommandOrControl+Shift+Space":
+      return (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "Space";
+    case "CommandOrControl+Shift+J":
+    default:
+      return (e.ctrlKey || e.metaKey) && e.shiftKey && key === "j";
+  }
+}
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -189,6 +236,12 @@ function Index() {
   const [chatMinimized, setChatMinimized] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [desktopPopout, setDesktopPopout] = useState(false);
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  const pipRef = useRef<Window | null>(null);
+  const [isPopupWindow] = useState(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("popout") === "1",
+  );
   const [greeting, setGreeting] = useState("Good Day");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [firedAlerts, setFiredAlerts] = useState<Reminder[]>([]);
@@ -437,7 +490,7 @@ function Index() {
 
       const command = parseCommand(cleaned || text);
       if (command) {
-        const opened = launch(command.url);
+        const opened = launch(command.url, pipRef.current?.opener ?? window);
         if (!opened) toast.info("Allow pop-ups for this site so I can launch pages instantly.");
         setLaunchTarget({ label: command.label ?? "Portal", url: command.url, id: Date.now(), ok: opened });
         push("assistant", command.reply);
@@ -864,12 +917,106 @@ function Index() {
     }
   }, [settings.wakeWord, convo, voice]);
 
+  const activateShortcutVoice = useCallback(() => {
+    if (voice.listening) {
+      voice.stopListening();
+      setConvo(false);
+      return;
+    }
+    voice.stopSpeaking();
+    captureAfterWake();
+  }, [voice, captureAfterWake]);
 
-  // Keyboard shortcuts
+  const shortcutVoiceRef = useRef(activateShortcutVoice);
+  shortcutVoiceRef.current = activateShortcutVoice;
+
+  // Sync Electron global shortcut, close-to-popout setting, and desktop IPC listeners.
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    if (!bridge) return;
+    bridge.setVoiceShortcut?.(settings.voiceShortcut);
+    bridge.setPopoutOnExit?.(settings.popoutOnExit);
+    const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
+    const unsubPopout = bridge.onPopoutChange?.((on) => setDesktopPopout(Boolean(on)));
+    return () => {
+      unsubVoice?.();
+      unsubPopout?.();
+    };
+  }, [settings.voiceShortcut, settings.popoutOnExit]);
+
+  const openPopout = useCallback(async () => {
+    const bridge = getDesktopBridge();
+    if (bridge?.setPopout) {
+      bridge.setPopout(!desktopPopout);
+      return;
+    }
+    if (pipRef.current) {
+      pipRef.current.close();
+      pipRef.current = null;
+      setPipWindow(null);
+      return;
+    }
+    const pip = getPipApi();
+    if (pip) {
+      try {
+        const w = await pip.requestWindow({ width: 292, height: 428 });
+        for (const sheet of Array.from(document.styleSheets)) {
+          try {
+            const css = Array.from(sheet.cssRules)
+              .map((r) => r.cssText)
+              .join("\n");
+            const s = w.document.createElement("style");
+            s.textContent = css;
+            w.document.head.appendChild(s);
+          } catch {
+            if (sheet.href) {
+              const l = w.document.createElement("link");
+              l.rel = "stylesheet";
+              l.href = sheet.href;
+              w.document.head.appendChild(l);
+            }
+          }
+        }
+        w.document.documentElement.className = document.documentElement.className;
+        w.document.documentElement.style.cssText = document.documentElement.style.cssText;
+        w.document.body.style.margin = "0";
+        const onPipKey = (ev: KeyboardEvent) => {
+          if (matchesShortcut(ev, settings.voiceShortcut)) {
+            ev.preventDefault();
+            shortcutVoiceRef.current();
+          }
+        };
+        w.addEventListener("keydown", onPipKey);
+        w.addEventListener("pagehide", () => {
+          w.removeEventListener("keydown", onPipKey);
+          pipRef.current = null;
+          setPipWindow(null);
+        });
+        pipRef.current = w;
+        setPipWindow(w);
+        return;
+      } catch {
+        /* fallback to popup */
+      }
+    }
+    const popup = window.open(
+      `${window.location.pathname}?popout=1`,
+      "jarvis-popout",
+      "width=310,height=450,popup=yes",
+    );
+    if (!popup) toast.info("Allow pop-ups to float Jarvis outside this tab.");
+  }, [desktopPopout, settings.voiceShortcut]);
+
+  // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "");
       if (e.key === "Escape") voice.stopSpeaking();
+      if (matchesShortcut(e, settings.voiceShortcut) || matchesShortcut(e, "Alt+J")) {
+        e.preventDefault();
+        shortcutVoiceRef.current();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         inputRef.current?.focus();
@@ -900,7 +1047,16 @@ function Index() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [toggleMic, voice, settings.micMode, settings.voiceOutput, setNow, startPush, endPush]);
+  }, [
+    toggleMic,
+    voice,
+    settings.micMode,
+    settings.voiceOutput,
+    settings.voiceShortcut,
+    setNow,
+    startPush,
+    endPush,
+  ]);
 
   const onBootDone = useCallback(() => {
     setBooting(false);
@@ -926,6 +1082,81 @@ function Index() {
       <LiveMode open={liveOpen} onClose={() => setLiveOpen(false)} hue={settings.orbHue} />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
+      {(desktopPopout || isPopupWindow) && (
+        <div className="fixed inset-0 z-[90]">
+          <FloatingPopout
+            orbState={orbState}
+            hue={settings.orbHue}
+            level={voice.level}
+            listening={voice.listening}
+            busy={busy}
+            lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
+            shortcutLabel={formatShortcutLabel(settings.voiceShortcut)}
+            isDesktop={Boolean(getDesktopBridge()?.isDesktop)}
+            onToggleMic={activateShortcutVoice}
+            onSendCommand={(cmd) => void submit(cmd)}
+            onLaunchSite={(label, url) => {
+              const opened = launch(url);
+              if (!opened) toast.info("Allow pop-ups so Jarvis can open tabs.");
+              push("assistant", `Opening ${label}.`);
+            }}
+            onExpand={() => {
+              if (isPopupWindow) {
+                window.opener?.focus();
+                window.close();
+                return;
+              }
+              getDesktopBridge()?.setPopout?.(false);
+              setDesktopPopout(false);
+            }}
+            onClosePopout={() => {
+              if (isPopupWindow) {
+                window.close();
+                return;
+              }
+              getDesktopBridge()?.hideToTray?.();
+            }}
+          />
+        </div>
+      )}
+
+      {pipWindow &&
+        createPortal(
+          <FloatingPopout
+            orbState={orbState}
+            hue={settings.orbHue}
+            level={voice.level}
+            listening={voice.listening}
+            busy={busy}
+            lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
+            shortcutLabel={formatShortcutLabel(settings.voiceShortcut)}
+            isDesktop={false}
+            onToggleMic={activateShortcutVoice}
+            onSendCommand={(cmd) => void submit(cmd)}
+            onLaunchSite={(label, url) => {
+              const opened = launch(url, pipWindow.opener ?? window);
+              if (!opened) toast.info("Allow pop-ups so Jarvis can open tabs.");
+              push("assistant", `Opening ${label}.`);
+            }}
+            onExpand={() => {
+              try {
+                pipWindow.opener?.focus();
+              } catch {
+                /* ignore */
+              }
+              pipRef.current?.close();
+              pipRef.current = null;
+              setPipWindow(null);
+            }}
+            onClosePopout={() => {
+              pipRef.current?.close();
+              pipRef.current = null;
+              setPipWindow(null);
+            }}
+          />,
+          pipWindow.document.body,
+        )}
+
       <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-3 sm:px-6">
         <Header
           assistantName={settings.assistantName}
@@ -941,6 +1172,8 @@ function Index() {
           onSignIn={() => setAuthOpen(true)}
           onSignOut={() => void signOut()}
           onLive={() => setLiveOpen(true)}
+          onPopout={() => void openPopout()}
+          popoutActive={desktopPopout || Boolean(pipWindow)}
         />
 
         <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">

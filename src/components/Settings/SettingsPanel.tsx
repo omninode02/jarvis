@@ -356,6 +356,34 @@ export function SettingsPanel({
               </div>
               <Switch aria-label="Voice activation wake word" checked={settings.wakeWord} onCheckedChange={(v) => update("wakeWord", v)} />
             </div>
+            <Field label="Global Voice Shortcut Key">
+              <select
+                className={inputCls}
+                value={settings.voiceShortcut}
+                onChange={(e) => update("voiceShortcut", e.target.value)}
+              >
+                <option value="CommandOrControl+Shift+J">Ctrl + Shift + J (Recommended)</option>
+                <option value="Alt+J">Alt + J</option>
+                <option value="CommandOrControl+Shift+Space">Ctrl + Shift + Space</option>
+                <option value="Alt+Space">Alt + Space</option>
+              </select>
+              <p className="mt-1 text-[0.65rem] text-muted-foreground">
+                Summons Jarvis & starts voice from any window (desktop app) or inside any tab / Pop-Out HUD.
+              </p>
+            </Field>
+            <div className="flex items-center justify-between rounded-xl border border-border p-3">
+              <div>
+                <p className="text-sm">Pop Out Over Other Windows on Exit</p>
+                <p className="text-[0.65rem] text-muted-foreground">
+                  In the desktop app, closing the main window pops out a floating Jarvis orb over all windows instead of quitting.
+                </p>
+              </div>
+              <Switch
+                aria-label="Pop out on exit"
+                checked={settings.popoutOnExit}
+                onCheckedChange={(v) => update("popoutOnExit", v)}
+              />
+            </div>
             <Field label="Wake Phrase">
               <input
                 className={inputCls}

@@ -1,4 +1,21 @@
 const { contextBridge, ipcRenderer } = require("electron");
+
+function listen(channel, cb) {
+  if (typeof cb !== "function") return () => {};
+  const handler = (_event, ...args) => cb(...args);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
 contextBridge.exposeInMainWorld("jarvisDesktop", {
+  isDesktop: true,
   setLiveMini: (on) => ipcRenderer.send("live-mini", !!on),
+  setPopout: (on) => ipcRenderer.send("popout-mode", !!on),
+  hideToTray: () => ipcRenderer.send("hide-to-tray"),
+  quitApp: () => ipcRenderer.send("quit-app"),
+  openExternal: (url) => ipcRenderer.send("open-external", String(url || "")),
+  setVoiceShortcut: (accel) => ipcRenderer.send("set-voice-shortcut", String(accel || "")),
+  setPopoutOnExit: (on) => ipcRenderer.send("set-popout-on-exit", !!on),
+  onHotkeyVoice: (cb) => listen("hotkey-voice", cb),
+  onPopoutChange: (cb) => listen("popout-changed", cb),
 });

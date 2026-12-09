@@ -1,10 +1,13 @@
-import { Zap, Play, Youtube, Search, Github, Mail, Sparkles } from "lucide-react";
+import { Zap, Play, Youtube, Search, Github, Mail, Sparkles, Bot, Brain, Compass } from "lucide-react";
 import { QUICK_LAUNCH, siteLabel, siteUrl } from "@/services/automation";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  gemini: Sparkles,
+  chatgpt: Bot,
+  claude: Brain,
+  perplexity: Compass,
   youtube: Youtube,
   google: Search,
-  chatgpt: Sparkles,
   github: Github,
   spotify: Play,
   gmail: Mail,

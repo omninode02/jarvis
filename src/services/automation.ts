@@ -13,7 +13,11 @@ const SITES: Record<string, Site> = {
     label: "Google",
     search: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
   },
-  chatgpt: { url: "https://chat.openai.com", label: "ChatGPT" },
+  chatgpt: {
+    url: "https://chatgpt.com",
+    label: "ChatGPT",
+    search: (q) => `https://chatgpt.com/?q=${encodeURIComponent(q)}`,
+  },
   github: { url: "https://github.com", label: "GitHub" },
   spotify: {
     url: "https://open.spotify.com",
@@ -55,18 +59,49 @@ const SITES: Record<string, Site> = {
   leetcode: { url: "https://leetcode.com", label: "LeetCode" },
   weather: { url: "https://www.google.com/search?q=weather", label: "Weather" },
   news: { url: "https://news.google.com", label: "Google News" },
-  chatgpt5: { url: "https://chat.openai.com", label: "ChatGPT" },
-  gemini: { url: "https://gemini.google.com", label: "Gemini" },
+  chatgpt5: {
+    url: "https://chatgpt.com",
+    label: "ChatGPT",
+    search: (q) => `https://chatgpt.com/?q=${encodeURIComponent(q)}`,
+  },
+  gemini: { url: "https://gemini.google.com/app", label: "Gemini" },
   grok: { url: "https://grok.com", label: "Grok" },
+  claude: {
+    url: "https://claude.ai/new",
+    label: "Claude",
+    search: (q) => `https://claude.ai/new?q=${encodeURIComponent(q)}`,
+  },
+  perplexity: {
+    url: "https://www.perplexity.ai",
+    label: "Perplexity",
+    search: (q) => `https://www.perplexity.ai/search?q=${encodeURIComponent(q)}`,
+  },
+  deepseek: { url: "https://chat.deepseek.com", label: "DeepSeek" },
+  copilot: { url: "https://copilot.microsoft.com", label: "Copilot" },
+  aistudio: { url: "https://aistudio.google.com", label: "AI Studio" },
+  mistral: { url: "https://chat.mistral.ai", label: "Mistral" },
+  poe: { url: "https://poe.com", label: "Poe" },
+  huggingchat: { url: "https://huggingface.co/chat", label: "HuggingChat" },
 };
 
 export const QUICK_LAUNCH = [
+  "gemini",
+  "chatgpt",
+  "claude",
+  "perplexity",
   "youtube",
   "google",
-  "chatgpt",
   "github",
-  "spotify",
   "gmail",
+] as const;
+
+export const LLM_PORTALS = [
+  "gemini",
+  "chatgpt",
+  "claude",
+  "perplexity",
+  "deepseek",
+  "grok",
 ] as const;
 
 const norm = (s: string) =>
@@ -129,9 +164,29 @@ export function parseCommand(raw: string): AutomationResult {
     };
   }
 
-  // "open/launch/go to <site>"
+  // "ask <llm/site> <prompt>" / "ask <llm> about <topic>"
+  const askMatch = text.match(/^(?:ask|query|prompt)\s+([a-z0-9 ]+?)\s+(?:to\s+|about\s+|for\s+)?(.+)$/);
+  if (askMatch?.[1] && askMatch[2]) {
+    const site = findSite(askMatch[1].trim());
+    if (site) {
+      if (site.search) {
+        return {
+          url: site.search(askMatch[2].trim()),
+          reply: `Directing you to ${site.label} with your prompt.`,
+          label: site.label,
+        };
+      }
+      return {
+        url: site.url,
+        reply: `Directing you to ${site.label}.`,
+        label: site.label,
+      };
+    }
+  }
+
+  // "open/launch/go to/direct me to/switch to <site>"
   const openMatch = text.match(
-    /^(?:open|launch|go to|goto|start|visit|browse|show me|take me to|pull up)\s+(.+)$/,
+    /^(?:open|launch|go to|goto|start|visit|browse|show me|take me to|direct me to|switch to|pull up)\s+(.+)$/,
   );
   if (openMatch) {
     const target = (openMatch[1] ?? "")
@@ -171,25 +226,33 @@ export function parseCommand(raw: string): AutomationResult {
   return null;
 }
 
-/** Opens a URL in a new tab; falls back to same-tab navigation if popups are blocked. */
-export function launch(url: string): boolean {
+/** Opens a URL in a new browser tab or OS default browser (when inside Electron). */
+export function launch(url: string, targetWindow?: Window | null): boolean {
   if (typeof window === "undefined") return false;
+  const desktop = (window as unknown as { jarvisDesktop?: { openExternal?: (u: string) => void } })
+    .jarvisDesktop;
+  if (desktop?.openExternal) {
+    desktop.openExternal(url);
+    return true;
+  }
+  const openerWin = targetWindow ?? window;
   // NOTE: passing "noopener" makes window.open return null even on success,
   // which previously triggered the fallback and opened the tab twice.
-  const win = window.open(url, "_blank");
+  const win = openerWin.open(url, "_blank");
   if (win) {
     try {
       win.opener = null;
+      win.focus();
     } catch {
       /* cross-origin: ignore */
     }
     return true;
   }
-  const a = document.createElement("a");
+  const a = openerWin.document.createElement("a");
   a.href = url;
   a.target = "_blank";
   a.rel = "noopener noreferrer";
-  document.body.appendChild(a);
+  openerWin.document.body.appendChild(a);
   a.click();
   a.remove();
   return false;

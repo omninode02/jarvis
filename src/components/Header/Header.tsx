@@ -1,4 +1,4 @@
-import { Volume2, VolumeX, Settings, LogIn, LogOut, Radio, PanelLeft } from "lucide-react";
+import { Volume2, VolumeX, Settings, LogIn, LogOut, Radio, PanelLeft, PictureInPicture2 } from "lucide-react";
 
 type Props = {
   assistantName: string;
@@ -11,6 +11,8 @@ type Props = {
   onSignIn: () => void;
   onSignOut: () => void;
   onLive?: () => void;
+  onPopout?: () => void;
+  popoutActive?: boolean | undefined;
 };
 
 export function Header({
@@ -24,6 +26,8 @@ export function Header({
   onSignIn,
   onSignOut,
   onLive,
+  onPopout,
+  popoutActive = false,
 }: Props) {
   const initials = assistantName.toUpperCase().split("").join(".") + ".";
 
@@ -65,6 +69,22 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {onPopout && (
+          <button
+            type="button"
+            onClick={onPopout}
+            title="Pop out floating Jarvis over other windows and browser tabs"
+            aria-label="Pop out floating Jarvis"
+            className={
+              popoutActive
+                ? "flex items-center gap-1.5 rounded-full border border-[color:var(--neon)]/60 bg-[color:var(--neon)]/20 px-3 py-1.5 text-xs font-medium text-foreground transition"
+                : pillBtn
+            }
+          >
+            <PictureInPicture2 className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden sm:inline">Pop Out</span>
+          </button>
+        )}
         {onLive && (
           <button
             type="button"

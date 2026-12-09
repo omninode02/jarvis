@@ -41,6 +41,10 @@ export type AssistantSettings = {
   webSearchEnabled: boolean;
   /** Optional Tavily / Brave / Serper API key for web search grounding. */
   searchApiKey: string;
+  /** Global voice activation hotkey ("CommandOrControl+Shift+J" | "Alt+J" | "CommandOrControl+Shift+Space"). */
+  voiceShortcut: string;
+  /** Pop out into floating overlay over other apps when closing the desktop window. */
+  popoutOnExit: boolean;
 };
 
 export const PERSONA_PRESETS = [
@@ -132,6 +136,8 @@ const DEFAULTS: AssistantSettings = {
   providerModels: {},
   webSearchEnabled: false,
   searchApiKey: "",
+  voiceShortcut: "CommandOrControl+Shift+J",
+  popoutOnExit: true,
 };
 
 const KEY = "rakz.assistant.settings.v2";
