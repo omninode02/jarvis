@@ -34,7 +34,7 @@ export default defineConfig({
   },
   vite: {
     server: {
-      allowedHosts: ["jarvizz-ai.vercel.ai", "sb-2070rgnqugy4.vercel.run"],
+      allowedHosts: ["jarvizz-ai.vercel.app", "jarvizz-ai.vercel.ai", "sb-2070rgnqugy4.vercel.run"],
     },
     plugins: [withNativeRoot(mcpPlugin()), liveVoiceDev()],
   },

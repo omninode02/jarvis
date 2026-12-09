@@ -13,5 +13,5 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://jarvizz-ai.vercel.ai/sitemap.xml
+Sitemap: https://jarvizz-ai.vercel.app/sitemap.xml
 

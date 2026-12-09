@@ -618,7 +618,7 @@ Create a beautiful, premium desktop AI assistant inspired by the futuristic expe
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://jarvizz-ai.vercel.ai
+**Live app**: https://jarvizz-ai.vercel.app
 
 ## Build with Lovable
 

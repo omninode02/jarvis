@@ -20,7 +20,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 function friendlyAuthError(raw: string, mode: Mode): string {
   const msg = raw.toLowerCase();
   if (msg.includes("missing oauth secret") || msg.includes("unsupported provider")) {
-    return "Google OAuth isn't configured on Supabase yet (missing Client ID/Secret after leaving Lovable). Use Email + Password or Magic link below.";
+    return "Google OAuth secret is missing in Supabase (required after leaving Lovable). Add your Google Client ID & Secret in Supabase -> Auth -> Providers -> Google (callback: https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback), or sign in with Email below.";
   }
   if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
     return "Auth redirect URL mismatch — add your Vercel URL in Supabase Dashboard -> Auth -> URL Configuration, or sign in with Email + Password here.";
@@ -242,7 +242,7 @@ export function AuthCard({ redirectUrl, onSuccess, onSkip, skipLabel = "Continue
 
     if (googleStatus === "unconfigured") {
       setError(
-        "Google OAuth isn't configured on Supabase yet (missing Client ID/Secret). Use Email + Password or Magic link below, or enable Google Provider in Supabase Auth Settings.",
+        "Google OAuth secret is missing in Supabase. Add Google Client ID & Secret in Supabase Dashboard -> Auth -> Providers -> Google (Callback URI: https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback), or use Email below.",
       );
       toast.info("Use Email + Password or Magic link below.");
       return;
