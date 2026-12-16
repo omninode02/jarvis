@@ -418,9 +418,7 @@ export function TelemetryShowcase() {
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <a
                 href={WINDOWS_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                download={HAS_DIRECT_INSTALLER ? "JARVIS-Setup.exe" : undefined}
+                download={HAS_DIRECT_INSTALLER ? "J.A.R.V.I.S.Setup.1.0.0.exe" : undefined}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-amber-300/60 bg-amber-400 px-5 py-2.5 font-mono text-xs font-semibold tracking-wider text-slate-950 uppercase transition hover:bg-amber-300"
               >
                 <Download className="size-4" aria-hidden="true" />
