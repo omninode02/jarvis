@@ -12,10 +12,14 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "cf-typegen": "wrangler types",
     "lint": "eslint .",
     "format": "prettier --write .",
     "desktop": "electron .",
-    "desktop:pack": "electron-packager . \"J.A.R.V.I.S.\" --platform=win32 --arch=x64 --out=dist-electron --overwrite --icon=electron/icon.ico --ignore=\"^/(src|public|dist|\\.output|\\.vercel|\\.git|\\.tanstack|\\.nitro)\"",
+    "gesture:run": "cd python-gesture && uv run --no-sync python gesture_service.py",
+    "gesture:test": "cd python-gesture && uv run --no-sync python -m unittest discover -s tests -v",
+    "desktop:pack": "electron-packager . \"J.A.R.V.I.S.\" --platform=win32 --arch=x64 --out=dist-electron --overwrite --icon=electron/icon.ico --ignore=\"^/(src|public|dist|\\.output|\\.vercel|\\.git|\\.tanstack|\\.nitro|python-gesture/\\.venv|python-gesture/__pycache__)\"",
     "desktop:installer": "npx --yes electron-builder --win --config electron-builder.json"
   },
   "dependencies": {
@@ -103,6 +107,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "^8.1.5",
+    "wrangler": "^4.173.1",
     "ws": "^8.22.0"
   },
   "overrides": {

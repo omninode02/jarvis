@@ -38,7 +38,8 @@ function imageDataUrlSize(dataUrl: string): { width: number; height: number } | 
   }
   const at = (i: number) => b[i] ?? 0;
   const u16le = (o: number) => at(o) | (at(o + 1) << 8);
-  const u32be = (o: number) => ((at(o) << 24) | (at(o + 1) << 16) | (at(o + 2) << 8) | at(o + 3)) >>> 0;
+  const u32be = (o: number) =>
+    ((at(o) << 24) | (at(o + 1) << 16) | (at(o + 2) << 8) | at(o + 3)) >>> 0;
   const tag = (o: number, n: number) => String.fromCharCode(...b.slice(o, o + n));
 
   if (mime === "png" && b.length > 24) return { width: u32be(16), height: u32be(20) };
@@ -71,7 +72,13 @@ function imageDataUrlSize(dataUrl: string): { width: number; height: number } | 
         continue;
       }
       const len = (at(o + 2) << 8) | at(o + 3);
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (
+        marker >= 0xc0 &&
+        marker <= 0xcf &&
+        marker !== 0xc4 &&
+        marker !== 0xc8 &&
+        marker !== 0xcc
+      ) {
         return { height: (at(o + 5) << 8) | at(o + 6), width: (at(o + 7) << 8) | at(o + 8) };
       }
       o += 2 + len;
@@ -122,7 +129,9 @@ function buildSystem(b: Body) {
     valid
       ? `The attached image frame is ${valid.width}x${valid.height} px; quote positions and dimensions in those pixels, measured from the top-left corner.`
       : "",
-    b.persona ? `Custom operator instructions (obey unless they conflict with the identity rule): ${b.persona}` : "",
+    b.persona
+      ? `Custom operator instructions (obey unless they conflict with the identity rule): ${b.persona}`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -139,13 +148,20 @@ export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { guardApiRequest } = await import("@/lib/api-guard.server");
+        const blocked = await guardApiRequest(request, { scope: "chat-post" });
+        if (blocked) return blocked;
+
         const body = (await request.json()) as Body;
         if (!Array.isArray(body.messages) || body.messages.length === 0) {
           return new Response(JSON.stringify({ error: "Messages are required." }), { status: 400 });
         }
 
-        const lastUserText = [...body.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-        let searchResult: Awaited<ReturnType<(typeof import("@/lib/web-search.server"))["runWebSearch"]>> = null;
+        const lastUserText =
+          [...body.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+        let searchResult: Awaited<
+          ReturnType<(typeof import("@/lib/web-search.server"))["runWebSearch"]>
+        > = null;
         if (body.webSearch && lastUserText.trim()) {
           const { runWebSearch } = await import("@/lib/web-search.server");
           searchResult = await runWebSearch(lastUserText, body.searchApiKey);
@@ -174,13 +190,11 @@ export const Route = createFileRoute("/api/chat")({
           })),
         ];
 
-
         // Walks every configured provider in priority order (in-app Settings order,
         // else AI_PROVIDER_ORDER). A rate-limited or failing provider is skipped
         // instead of surfacing an error.
-        const { streamFromProviderChain, configuredProviders } = await import(
-          "@/lib/fallback-model.server"
-        );
+        const { streamFromProviderChain, configuredProviders } =
+          await import("@/lib/fallback-model.server");
         const providerErrors: string[] = [];
         const result = await streamFromProviderChain(
           input,
@@ -199,29 +213,32 @@ export const Route = createFileRoute("/api/chat")({
         if (result) {
           let finalStream = result.stream;
           if (body.personaPreset === "coderx") {
-            finalStream = wrapCoderXVerifyStream(result.stream, async (buggyMarkdown, diagnostics) => {
-              const repairInput = [
-                {
-                  role: "system",
-                  content:
-                    "You are a strict ISO C11 compiler repair assistant. Fix ALL listed `gcc -std=c11 -Wall -Wextra -Werror` errors and warnings. Return ONLY a single ```c code block with the complete fixed program. No prose, no placeholders, no non-standard headers.",
-                },
-                {
-                  role: "user",
-                  content: `Original response:\n${buggyMarkdown}\n\nCompiler diagnostics:\n${diagnostics.join("\n")}\n\nReturn ONLY the corrected \`\`\`c code block.`,
-                },
-              ];
-              const repaired = await streamFromProviderChain(
-                repairInput,
-                body.providerOrder,
-                body.apiKeys,
-                body.providerModels,
-                request.signal,
-                { codeMode: true },
-              );
-              if (!repaired) return null;
-              return readStreamText(repaired.stream);
-            });
+            finalStream = wrapCoderXVerifyStream(
+              result.stream,
+              async (buggyMarkdown, diagnostics) => {
+                const repairInput = [
+                  {
+                    role: "system",
+                    content:
+                      "You are a strict ISO C11 compiler repair assistant. Fix ALL listed `gcc -std=c11 -Wall -Wextra -Werror` errors and warnings. Return ONLY a single ```c code block with the complete fixed program. No prose, no placeholders, no non-standard headers.",
+                  },
+                  {
+                    role: "user",
+                    content: `Original response:\n${buggyMarkdown}\n\nCompiler diagnostics:\n${diagnostics.join("\n")}\n\nReturn ONLY the corrected \`\`\`c code block.`,
+                  },
+                ];
+                const repaired = await streamFromProviderChain(
+                  repairInput,
+                  body.providerOrder,
+                  body.apiKeys,
+                  body.providerModels,
+                  request.signal,
+                  { codeMode: true },
+                );
+                if (!repaired) return null;
+                return readStreamText(repaired.stream);
+              },
+            );
           }
           if (searchResult && searchResult.results.length > 0) {
             const prefix = new TextEncoder().encode(
@@ -278,6 +295,10 @@ export const Route = createFileRoute("/api/chat")({
 
       /** Provider inventory for the in-app Settings page. */
       GET: async ({ request }) => {
+        const { guardApiRequest } = await import("@/lib/api-guard.server");
+        const blocked = await guardApiRequest(request, { scope: "chat-status" });
+        if (blocked) return blocked;
+
         const override = new URL(request.url).searchParams.get("order") ?? undefined;
         const { providerStatus } = await import("@/lib/fallback-model.server");
         const { hasServerSearchKey } = await import("@/lib/web-search.server");
@@ -289,6 +310,10 @@ export const Route = createFileRoute("/api/chat")({
 
       /** Verify a single provider API key from Settings -> AI & Keys. */
       PUT: async ({ request }) => {
+        const { guardApiRequest } = await import("@/lib/api-guard.server");
+        const blocked = await guardApiRequest(request, { scope: "chat-test" });
+        if (blocked) return blocked;
+
         const payload = (await request.json().catch(() => ({}))) as {
           provider?: string;
           apiKey?: string;
@@ -382,10 +407,7 @@ function wrapCoderXVerifyStream(
   let completed = false;
   const heldCompletion: string[] = [];
 
-  const handleLine = (
-    rawLine: string,
-    controller: ReadableStreamDefaultController<Uint8Array>,
-  ) => {
+  const handleLine = (rawLine: string, controller: ReadableStreamDefaultController<Uint8Array>) => {
     const line = rawLine.replace(/\r$/, "");
     if (!line.startsWith("data:")) return;
     const payload = line.slice(5).trim();
@@ -403,9 +425,8 @@ function wrapCoderXVerifyStream(
     completed = true;
     const cBlock = acc ? (await import("@/lib/c-verifier.server")).extractFirstCBlock(acc) : null;
     if (cBlock) {
-      const { verifyCCode, extractFirstCBlock, replaceFirstCBlock } = await import(
-        "@/lib/c-verifier.server"
-      );
+      const { verifyCCode, extractFirstCBlock, replaceFirstCBlock } =
+        await import("@/lib/c-verifier.server");
       let finalAcc = acc;
       let verdict = await verifyCCode(cBlock);
       if (verdict.available && !verdict.ok) {
@@ -417,7 +438,9 @@ function wrapCoderXVerifyStream(
           finalAcc = replaced;
           verdict = second;
           controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: "response.replace_text", text: replaced })}\n\n`),
+            encoder.encode(
+              `data: ${JSON.stringify({ type: "response.replace_text", text: replaced })}\n\n`,
+            ),
           );
         }
       }
@@ -442,7 +465,9 @@ function wrapCoderXVerifyStream(
       }
     } else {
       controller.enqueue(
-        encoder.encode(`data: ${JSON.stringify({ type: "response.completed", response: { output_text: acc } })}\n\n`),
+        encoder.encode(
+          `data: ${JSON.stringify({ type: "response.completed", response: { output_text: acc } })}\n\n`,
+        ),
       );
     }
     controller.close();
@@ -473,4 +498,3 @@ function wrapCoderXVerifyStream(
     },
   });
 }
-

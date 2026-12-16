@@ -7,6 +7,9 @@
   },
   "files": [
     "electron/**/*",
+    "python-gesture/*.py",
+    "python-gesture/pyproject.toml",
+    "python-gesture/models/*",
     "package.json",
     "!node_modules/**"
   ],

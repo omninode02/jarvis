@@ -7,6 +7,10 @@ export const Route = createFileRoute("/api/public/tts")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { guardApiRequest } = await import("@/lib/api-guard.server");
+        const blocked = await guardApiRequest(request, { scope: "tts" });
+        if (blocked) return blocked;
+
         let text: unknown;
         try {
           text = (await request.json())?.text;
@@ -41,7 +45,9 @@ export const Route = createFileRoute("/api/public/tts")({
         if (!upstream.ok) {
           const detail = await upstream.text().catch(() => "");
           return Response.json(
-            { error: `Voice generation failed [${upstream.status}]${detail ? `: ${detail.slice(0, 200)}` : ""}` },
+            {
+              error: `Voice generation failed [${upstream.status}]${detail ? `: ${detail.slice(0, 200)}` : ""}`,
+            },
             { status: upstream.status },
           );
         }

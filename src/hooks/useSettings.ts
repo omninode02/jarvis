@@ -47,6 +47,8 @@ export type AssistantSettings = {
   popoutOnExit: boolean;
   /** Start Jarvis silently in the system tray when Windows boots (Desktop app). */
   launchOnBoot: boolean;
+  /** Speak detected camera hand gestures aloud via Python background TTS. */
+  gestureSpeech: boolean;
 };
 
 export const PERSONA_PRESETS = [
@@ -103,8 +105,18 @@ export const MIC_LANGS = [
 ];
 
 export const VOICE_PRESETS = [
-  { label: "Aurora", match: ["female", "zira", "samantha", "google uk english female"], rate: 1, pitch: 1.05 },
-  { label: "Atlas", match: ["male", "david", "daniel", "google uk english male"], rate: 0.98, pitch: 0.9 },
+  {
+    label: "Aurora",
+    match: ["female", "zira", "samantha", "google uk english female"],
+    rate: 1,
+    pitch: 1.05,
+  },
+  {
+    label: "Atlas",
+    match: ["male", "david", "daniel", "google uk english male"],
+    rate: 0.98,
+    pitch: 0.9,
+  },
   { label: "Nova", match: ["google us english", "en-us"], rate: 1.08, pitch: 1.15 },
   { label: "Vector", match: ["en-in", "india", "ravi", "heera"], rate: 0.95, pitch: 0.85 },
 ];
@@ -141,6 +153,7 @@ const DEFAULTS: AssistantSettings = {
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: true,
   launchOnBoot: false,
+  gestureSpeech: true,
 };
 
 const KEY = "rakz.assistant.settings.v2";
@@ -184,13 +197,10 @@ export function useSettings() {
     document.documentElement.style.setProperty("--accent-hue", String(settings.orbHue));
   }, [settings, loaded]);
 
-  const applyAll = useCallback(
-    (partial: Partial<AssistantSettings>) => {
-      setSettings((s) => ({ ...s, ...partial }));
-      setDirty(true);
-    },
-    [],
-  );
+  const applyAll = useCallback((partial: Partial<AssistantSettings>) => {
+    setSettings((s) => ({ ...s, ...partial }));
+    setDirty(true);
+  }, []);
 
   const update = useCallback(
     <K extends keyof AssistantSettings>(key: K, value: AssistantSettings[K]) => {

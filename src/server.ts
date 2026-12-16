@@ -49,7 +49,7 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       if (new URL(request.url).pathname === "/api/live") {
-        return handleLiveRequest(request);
+        return await handleLiveRequest(request);
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

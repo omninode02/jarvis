@@ -1,4 +1,14 @@
-import { Volume2, VolumeX, Settings, LogIn, LogOut, Radio, PanelLeft, PictureInPicture2 } from "lucide-react";
+import {
+  Volume2,
+  VolumeX,
+  Settings,
+  LogIn,
+  LogOut,
+  Radio,
+  PanelLeft,
+  PictureInPicture2,
+  Hand,
+} from "lucide-react";
 
 type Props = {
   assistantName: string;
@@ -13,6 +23,8 @@ type Props = {
   onLive?: () => void;
   onPopout?: () => void;
   popoutActive?: boolean | undefined;
+  onToggleGesture?: (() => void) | undefined;
+  gestureActive?: boolean | undefined;
 };
 
 export function Header({
@@ -28,6 +40,8 @@ export function Header({
   onLive,
   onPopout,
   popoutActive = false,
+  onToggleGesture,
+  gestureActive = false,
 }: Props) {
   const initials = assistantName.toUpperCase().split("").join(".") + ".";
 
@@ -69,6 +83,24 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {onToggleGesture && (
+          <button
+            type="button"
+            onClick={onToggleGesture}
+            title={
+              gestureActive ? "Stop Python hand-gesture camera" : "Start Python hand-gesture camera"
+            }
+            aria-label={gestureActive ? "Stop hand-gesture camera" : "Start hand-gesture camera"}
+            className={
+              gestureActive
+                ? "flex items-center gap-1.5 rounded-full border border-[color:var(--neon)]/60 bg-[color:var(--neon)]/20 px-3 py-1.5 text-xs font-medium text-foreground transition"
+                : pillBtn
+            }
+          >
+            <Hand className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden sm:inline">{gestureActive ? "Gestures On" : "Gestures"}</span>
+          </button>
+        )}
         {onPopout && (
           <button
             type="button"

@@ -51,6 +51,22 @@ import {
 import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
 import { createCalendarTask, listCalendarTasks } from "@/lib/calendar.functions";
 
+type GestureBridgeStatus = {
+  active?: boolean;
+  starting?: boolean;
+  permission?: string;
+  muted?: boolean;
+  error?: string | null;
+};
+
+type GestureBridgeEvent = {
+  action?: string;
+  label?: string;
+  speech?: string | null;
+  closed?: boolean;
+  window?: string;
+};
+
 type DesktopBridge = {
   isDesktop?: boolean;
   setLiveMini?: (on: boolean) => void;
@@ -60,9 +76,16 @@ type DesktopBridge = {
   setVoiceShortcut?: (accel: string) => void;
   setPopoutOnExit?: (on: boolean) => void;
   setAutoLaunch?: (on: boolean) => void;
+  requestCameraPermission?: (force?: boolean) => Promise<boolean>;
+  setGestureEnabled?: (on: boolean) => Promise<GestureBridgeStatus>;
+  setGestureSpeech?: (on: boolean) => void;
+  getGestureStatus?: () => Promise<GestureBridgeStatus>;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
   onPopoutChange?: (cb: (on: boolean) => void) => () => void;
+  onGestureStatus?: (cb: (status: GestureBridgeStatus) => void) => () => void;
+  onGestureEvent?: (cb: (event: GestureBridgeEvent) => void) => () => void;
+  onGestureSpeak?: (cb: (text: string) => void) => () => void;
 };
 
 type PipWindowApi = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
@@ -74,13 +97,12 @@ function getDesktopBridge(): DesktopBridge | undefined {
 
 function getPipApi(): PipWindowApi | undefined {
   if (typeof window === "undefined") return undefined;
-  return (window as unknown as { documentPictureInPicture?: PipWindowApi }).documentPictureInPicture;
+  return (window as unknown as { documentPictureInPicture?: PipWindowApi })
+    .documentPictureInPicture;
 }
 
 function formatShortcutLabel(accel: string): string {
-  return accel
-    .replace("CommandOrControl", "Ctrl")
-    .replace(/\+/g, "+");
+  return accel.replace("CommandOrControl", "Ctrl").replace(/\+/g, "+");
 }
 
 function matchesShortcut(e: KeyboardEvent, accel: string): boolean {
@@ -139,7 +161,10 @@ function greetingFor(date: Date) {
 
 /** Strips fenced code blocks so TTS speaks explanations instead of reading raw C/Python syntax aloud. */
 function speakableText(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, " Code block ready. ").replace(/```[\s\S]*$/g, "").trim();
+  return text
+    .replace(/```[\s\S]*?```/g, " Code block ready. ")
+    .replace(/```[\s\S]*$/g, "")
+    .trim();
 }
 
 /** Splits streamed text into speakable sentences so audio starts before the reply ends. */
@@ -164,8 +189,6 @@ function nextSentence(text: string, from: number) {
   const segment = speakableText(text.slice(from, end));
   return segment.length >= 12 ? { segment, end } : null;
 }
-
-
 
 function Index() {
   const navigate = useNavigate();
@@ -227,8 +250,6 @@ function Index() {
     reader.readAsDataURL(file);
   }, []);
 
-
-
   const [busy, setBusy] = useState(false);
   // Which provider in the fallback chain answered the most recent message.
   const [lastProvider, setLastProvider] = useState<string | null>(null);
@@ -239,10 +260,18 @@ function Index() {
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [desktopPopout, setDesktopPopout] = useState(false);
+  const [isDesktopApp, setIsDesktopApp] = useState(false);
+  const [gestureStatus, setGestureStatus] = useState<GestureBridgeStatus>({
+    active: false,
+    starting: false,
+    permission: "ask",
+  });
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const pipRef = useRef<Window | null>(null);
   const [isPopupWindow] = useState(
-    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("popout") === "1",
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("popout") === "1",
   );
   const [greeting, setGreeting] = useState("Good Day");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
@@ -278,10 +307,12 @@ function Index() {
 
   const push = useCallback(
     (role: Message["role"], content: string, image?: string) =>
-      setMessages((m) => [...m, { id: crypto.randomUUID(), role, content, at: Date.now(), ...(image ? { image } : {}) }]),
+      setMessages((m) => [
+        ...m,
+        { id: crypto.randomUUID(), role, content, at: Date.now(), ...(image ? { image } : {}) },
+      ]),
     [],
   );
-
 
   const reminders = useReminders((r) => {
     const isTimer = r.kind === "timer";
@@ -293,7 +324,9 @@ function Index() {
     playAlertChime();
     sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Reminder", r.text, r.id);
     say(line);
-    toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, { duration: 15000 });
+    toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, {
+      duration: 15000,
+    });
   });
 
   // Blink browser tab title when any reminder/timer alert awaits acknowledgement.
@@ -375,8 +408,16 @@ function Index() {
         : "idle";
 
   const submit = useCallback(
-    async (raw: string, image?: string, opts?: { skipUserPush?: boolean; baseMessages?: Message[] }) => {
-      const text = raw.trim() || (image ? "Describe this image — exact positions and dimensions of everything you see." : "");
+    async (
+      raw: string,
+      image?: string,
+      opts?: { skipUserPush?: boolean; baseMessages?: Message[] },
+    ) => {
+      const text =
+        raw.trim() ||
+        (image
+          ? "Describe this image — exact positions and dimensions of everything you see."
+          : "");
       if (!text || busy) return;
       if (!opts?.skipUserPush) {
         setInput("");
@@ -387,9 +428,11 @@ function Index() {
         if (image) say("Analysing the image now.");
       }
 
-
       const cleaned = text
-        .replace(new RegExp(`^(hey |ok |okay )?(${settings.assistantName}|jarvis)[,:!\\s]+`, "i"), "")
+        .replace(
+          new RegExp(`^(hey |ok |okay )?(${settings.assistantName}|jarvis)[,:!\\s]+`, "i"),
+          "",
+        )
         .trim();
 
       if (!image) {
@@ -420,9 +463,10 @@ function Index() {
           return;
         }
 
-        const cancelRem = /^(?:cancel|delete|remove|clear)\s+(?:all\s+)?reminders?(?:\s+#?(\d+))?$/i.exec(
-          cleaned || text,
-        );
+        const cancelRem =
+          /^(?:cancel|delete|remove|clear)\s+(?:all\s+)?reminders?(?:\s+#?(\d+))?$/i.exec(
+            cleaned || text,
+          );
         if (cancelRem) {
           const nonTimers = reminders.reminders.filter((r) => r.kind !== "timer");
           if (cancelRem[1]) {
@@ -520,7 +564,12 @@ function Index() {
       if (command) {
         const opened = launch(command.url, pipRef.current?.opener ?? window);
         if (!opened) toast.info("Allow pop-ups for this site so I can launch pages instantly.");
-        setLaunchTarget({ label: command.label ?? "Portal", url: command.url, id: Date.now(), ok: opened });
+        setLaunchTarget({
+          label: command.label ?? "Portal",
+          url: command.url,
+          id: Date.now(),
+          ok: opened,
+        });
         push("assistant", command.reply);
         say(command.reply);
         setStats((s) => ({ ...s, responseMs: 40, confidence: 99.9, search: "Automation" }));
@@ -534,12 +583,12 @@ function Index() {
       const started = performance.now();
       let ttfb = 0;
       const assistantId = crypto.randomUUID();
-        let acc = "";
-        let sources: MessageSource[] = [];
-        let verified: CVerifyInfo | undefined;
-        let searchLabel = settings.webSearchEnabled ? "Web Grounding" : "Active (Secure)";
-        let spokenUpTo = 0;
-        let spokeAnything = false;
+      let acc = "";
+      let sources: MessageSource[] = [];
+      let verified: CVerifyInfo | undefined;
+      let searchLabel = settings.webSearchEnabled ? "Web Grounding" : "Active (Secure)";
+      let spokenUpTo = 0;
+      let spokeAnything = false;
 
       try {
         const isEco = settings.personaPreset === "day-to-day";
@@ -552,10 +601,10 @@ function Index() {
           { role: "user" as const, content: text, at: Date.now() },
         ].map((m, i, arr) => ({
           role: m.role,
-          content: m.at && Date.now() - m.at > 3600000 ? `[${dayLabel(m.at)}] ${m.content}` : m.content,
+          content:
+            m.at && Date.now() - m.at > 3600000 ? `[${dayLabel(m.at)}] ${m.content}` : m.content,
           ...(image && i === arr.length - 1 ? { image } : {}),
         }));
-
 
         const activePreset = PERSONA_PRESETS.find((p) => p.id === settings.personaPreset);
         const effectivePersona =
@@ -572,7 +621,9 @@ function Index() {
             userName: settings.userName,
             persona: effectivePersona || undefined,
             personaPreset: settings.personaPreset,
-            facts: isEco ? memory.facts.slice(-5).map((f) => f.text) : memory.facts.map((f) => f.text),
+            facts: isEco
+              ? memory.facts.slice(-5).map((f) => f.text)
+              : memory.facts.map((f) => f.text),
             providerOrder: settings.providerOrder || undefined,
             apiKeys: settings.apiKeys,
             providerModels: settings.providerModels,
@@ -603,7 +654,10 @@ function Index() {
           searchLabel = `Grounded (${answeredSearch})`;
         }
 
-        setMessages((m) => [...m, { id: assistantId, role: "assistant", content: "", at: Date.now() }]);
+        setMessages((m) => [
+          ...m,
+          { id: assistantId, role: "assistant", content: "", at: Date.now() },
+        ]);
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -699,7 +753,8 @@ function Index() {
                 if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
               }
               if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
-              if (evt.type === "response.output_text.done" && !acc && evt.text) applyDelta(evt.text);
+              if (evt.type === "response.output_text.done" && !acc && evt.text)
+                applyDelta(evt.text);
               if (evt.type === "response.content_part.done" && !acc && evt.part?.text) {
                 applyDelta(evt.part.text);
               }
@@ -783,7 +838,28 @@ function Index() {
         setBusy(false);
       }
     },
-    [busy, messages, push, say, record, reminders, diagnostics, memory, voice, voiceOn, settings.assistantName, settings.userName, settings.persona, settings.personaPreset, settings.echoUser, settings.providerOrder, settings.apiKeys, settings.providerModels, settings.webSearchEnabled, settings.searchApiKey],
+    [
+      busy,
+      messages,
+      push,
+      say,
+      record,
+      reminders,
+      diagnostics,
+      memory,
+      voice,
+      voiceOn,
+      settings.assistantName,
+      settings.userName,
+      settings.persona,
+      settings.personaPreset,
+      settings.echoUser,
+      settings.providerOrder,
+      settings.apiKeys,
+      settings.providerModels,
+      settings.webSearchEnabled,
+      settings.searchApiKey,
+    ],
   );
 
   const regenerate = useCallback(() => {
@@ -957,23 +1033,71 @@ function Index() {
 
   const shortcutVoiceRef = useRef(activateShortcutVoice);
   shortcutVoiceRef.current = activateShortcutVoice;
+  const speakRef = useRef(voice.speak);
+  speakRef.current = voice.speak;
 
-  // Sync Electron global shortcut, close-to-popout, auto-launch, and desktop IPC listeners.
+  // Sync Electron global shortcut, close-to-popout, auto-launch, gesture camera, and desktop IPC listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
+    setIsDesktopApp(Boolean(bridge.isDesktop));
     bridge.setVoiceShortcut?.(settings.voiceShortcut);
     bridge.setPopoutOnExit?.(settings.popoutOnExit);
     bridge.setAutoLaunch?.(settings.launchOnBoot);
+    bridge.setGestureSpeech?.(settings.gestureSpeech);
+    void bridge.getGestureStatus?.().then((s) => {
+      if (s) setGestureStatus(s);
+    });
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubPopout = bridge.onPopoutChange?.((on) => setDesktopPopout(Boolean(on)));
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
+    const unsubGestureStatus = bridge.onGestureStatus?.((s) => {
+      setGestureStatus(s);
+      if (s.error) toast.error(s.error);
+    });
+    const unsubGestureEvent = bridge.onGestureEvent?.((ev) => {
+      if (ev.action === "close_window" && ev.window) {
+        toast.info(ev.closed ? `Closed window: ${ev.window}` : `Close skipped: ${ev.window}`);
+      } else if (ev.action === "media_play_pause") {
+        toast.info("Gesture: Media Play / Pause");
+      }
+    });
+    const unsubGestureSpeak = bridge.onGestureSpeak?.((text) => {
+      if (text) speakRef.current(text);
+    });
     return () => {
       unsubVoice?.();
       unsubPopout?.();
       unsubAuto?.();
+      unsubGestureStatus?.();
+      unsubGestureEvent?.();
+      unsubGestureSpeak?.();
     };
-  }, [settings.voiceShortcut, settings.popoutOnExit, settings.launchOnBoot, setNow]);
+  }, [
+    settings.voiceShortcut,
+    settings.popoutOnExit,
+    settings.launchOnBoot,
+    settings.gestureSpeech,
+    setNow,
+  ]);
+
+  const toggleGestureVision = useCallback(async () => {
+    const bridge = getDesktopBridge();
+    if (!bridge?.setGestureEnabled) {
+      toast.info("Hand-gesture camera control runs inside the J.A.R.V.I.S. desktop app.");
+      return;
+    }
+    const targetOn = !(gestureStatus.active || gestureStatus.starting);
+    const next = await bridge.setGestureEnabled(targetOn);
+    setGestureStatus(next);
+    if (next.error) {
+      toast.error(next.error);
+    } else if (targetOn) {
+      toast.success("Hand-gesture camera starting in background mode.");
+    } else {
+      toast.info("Hand-gesture camera stopped.");
+    }
+  }, [gestureStatus.active, gestureStatus.starting]);
 
   const openPopout = useCallback(async () => {
     const bridge = getDesktopBridge();
@@ -1205,6 +1329,8 @@ function Index() {
           onLive={() => setLiveOpen(true)}
           onPopout={() => void openPopout()}
           popoutActive={desktopPopout || Boolean(pipWindow)}
+          onToggleGesture={isDesktopApp ? () => void toggleGestureVision() : undefined}
+          gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
         />
 
         <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">
@@ -1361,7 +1487,12 @@ function Index() {
         </main>
       </div>
 
-      <SideDrawer open={leftDrawerOpen} onOpenChange={setLeftDrawerOpen} side="left" title="Live Diagnostics">
+      <SideDrawer
+        open={leftDrawerOpen}
+        onOpenChange={setLeftDrawerOpen}
+        side="left"
+        title="Live Diagnostics"
+      >
         <LeftSidebar
           diag={diagnostics}
           facts={memory.facts.length}
@@ -1430,6 +1561,17 @@ function Index() {
         diagnostics={diagnostics}
         pendingReminders={reminders.reminders.length}
         stats={stats}
+        isDesktop={isDesktopApp}
+        gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
+        gesturePermission={gestureStatus.permission ?? "ask"}
+        onToggleGesture={() => void toggleGestureVision()}
+        onRequestCameraPermission={() => {
+          void getDesktopBridge()
+            ?.requestCameraPermission?.(true)
+            .then((ok) => {
+              toast.info(ok ? "Camera permission granted." : "Camera permission denied.");
+            });
+        }}
         onDeleteDay={(dayKey) => {
           setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
           toast.success("Session removed from conversation memory.");

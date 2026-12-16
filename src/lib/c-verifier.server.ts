@@ -21,7 +21,10 @@ export function extractFirstCBlock(markdown: string): string | null {
 
 /** Replaces the first fenced C code block in a markdown reply. */
 export function replaceFirstCBlock(markdown: string, nextCode: string): string {
-  return markdown.replace(/```(?:c|c11|c99)\r?\n[\s\S]*?```/i, `\`\`\`c\n${nextCode.trim()}\n\`\`\``);
+  return markdown.replace(
+    /```(?:c|c11|c99)\r?\n[\s\S]*?```/i,
+    `\`\`\`c\n${nextCode.trim()}\n\`\`\``,
+  );
 }
 
 /**
@@ -29,6 +32,10 @@ export function replaceFirstCBlock(markdown: string, nextCode: string): string {
  * Does not link or execute code. Gracefully reports `available: false` if `gcc` is missing.
  */
 export async function verifyCCode(code: string): Promise<CVerifyResult> {
+  if ((execFile as { __unenv__?: boolean }).__unenv__) {
+    return { available: false, ok: false, compiler: "none", diagnostics: [] };
+  }
+
   const source = code.trim();
   if (!source) {
     return { available: true, ok: false, compiler: "gcc", diagnostics: ["Empty C source."] };
@@ -54,7 +61,11 @@ export async function verifyCCode(code: string): Promise<CVerifyResult> {
       };
     } catch (err) {
       const e = err as { code?: string; stderr?: string; stdout?: string; message?: string };
-      if (e.code === "ENOENT") {
+      if (
+        e.code === "ENOENT" ||
+        e.message?.includes("[unenv]") ||
+        e.message?.includes("is not implemented")
+      ) {
         return { available: false, ok: false, compiler: "none", diagnostics: [] };
       }
       const raw = (e.stderr || e.stdout || e.message || "Compilation failed").trim();

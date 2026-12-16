@@ -4,6 +4,10 @@ export const Route = createFileRoute("/api/verify-c")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const { guardApiRequest } = await import("@/lib/api-guard.server");
+        const blocked = await guardApiRequest(request, { scope: "verify-c" });
+        if (blocked) return blocked;
+
         let code: unknown;
         try {
           code = (await request.json())?.code;

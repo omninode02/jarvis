@@ -1,0 +1,10 @@
+[project]
+name = "jarvis-gesture-sidecar"
+version = "0.1.0"
+description = "Python camera hand-gesture recognition and TTS sidecar for J.A.R.V.I.S. AI OS"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "opencv-python>=4.10.0",
+  "mediapipe>=0.10.14",
+  "pyttsx3>=2.91",
+]

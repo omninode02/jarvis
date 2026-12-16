@@ -7,7 +7,7 @@
 import path from "node:path";
 import type { Plugin } from "vite";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import { liveVoiceDev } from "./live-vite-plugin";
+import { liveVoiceDev } from "./live-vite-plugin.ts";
 import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
 
 // @lovable.dev/mcp-js compares path.resolve(config.root, ...) against config.root using path.sep,
@@ -25,7 +25,11 @@ function withNativeRoot(plugin: Plugin): Plugin {
 
 export default defineConfig({
   nitro: {
-    preset: "vercel",
+    preset: "cloudflare-module",
+    cloudflare: {
+      deployConfig: true,
+      nodeCompat: true,
+    },
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

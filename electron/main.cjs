@@ -10,12 +10,15 @@ const {
   Menu,
   nativeImage,
   Notification,
+  dialog,
 } = require("electron");
-const path = require("path");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
 // (all server-backed) keep working and the desktop app is never stale.
-const APP_URL = process.env.JARVIS_APP_URL || "https://jarvizz-ai.vercel.app";
+const APP_URL = process.env.JARVIS_APP_URL || "https://jarvis-ai-os.indusforge.workers.dev";
 
 let mainWin = null;
 let tray = null;
@@ -25,6 +28,320 @@ let popoutOnExit = true;
 let savedBounds = null;
 let activeShortcut = "CommandOrControl+Shift+J";
 const START_HIDDEN = process.argv.includes("--hidden");
+
+let gestureProcess = null;
+let gestureBuffer = "";
+let gestureStatus = {
+  active: false,
+  starting: false,
+  permission: "ask",
+  muted: false,
+  error: null,
+};
+
+function gestureConfigPath() {
+  return path.join(app.getPath("userData"), "gesture-config.json");
+}
+
+function loadGestureConfig() {
+  try {
+    const raw = fs.readFileSync(gestureConfigPath(), "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      permission: ["granted", "denied", "ask"].includes(parsed.permission)
+        ? parsed.permission
+        : "ask",
+      enabled: Boolean(parsed.enabled),
+      muted: Boolean(parsed.muted),
+    };
+  } catch {
+    return { permission: "ask", enabled: false, muted: false };
+  }
+}
+
+function saveGestureConfig(next) {
+  try {
+    fs.mkdirSync(path.dirname(gestureConfigPath()), { recursive: true });
+    fs.writeFileSync(gestureConfigPath(), JSON.stringify(next, null, 2), "utf8");
+  } catch {
+    /* ignore config persistence errors */
+  }
+}
+
+function getGestureStatus() {
+  const cfg = loadGestureConfig();
+  return {
+    ...gestureStatus,
+    permission: cfg.permission,
+    enabled: cfg.enabled,
+    muted: cfg.muted,
+  };
+}
+
+function broadcastGestureStatus() {
+  const status = getGestureStatus();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("gesture-status", status);
+  }
+  rebuildTrayMenu();
+}
+
+function resolveGestureSidecar() {
+  const devDir = path.resolve(__dirname, "..", "python-gesture");
+  const packagedDir = path.join(process.resourcesPath || "", "python-gesture");
+  const sidecarDir = fs.existsSync(path.join(devDir, "gesture_service.py"))
+    ? devDir
+    : packagedDir;
+  const scriptPath = path.join(sidecarDir, "gesture_service.py");
+  if (!fs.existsSync(scriptPath)) {
+    return null;
+  }
+  const venvPython = path.join(sidecarDir, ".venv", "Scripts", "python.exe");
+  if (fs.existsSync(venvPython)) {
+    return {
+      sidecarDir,
+      command: venvPython,
+      args: [scriptPath, "--permission-granted"],
+    };
+  }
+  return {
+    sidecarDir,
+    command: "uv",
+    args: ["run", "--no-sync", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"],
+  };
+}
+
+function showDesktopAlert(title, body) {
+  try {
+    if (!Notification.isSupported()) return;
+    new Notification({
+      title: String(title || "J.A.R.V.I.S."),
+      body: String(body || ""),
+      icon: path.join(__dirname, "icon.png"),
+      urgency: "critical",
+    }).show();
+  } catch {
+    /* ignore */
+  }
+}
+
+async function requestCameraPermission(forceAsk = false) {
+  const cfg = loadGestureConfig();
+  if (!forceAsk && cfg.permission === "granted") {
+    return true;
+  }
+
+  const parent = mainWin && !mainWin.isDestroyed() ? mainWin : undefined;
+  const result = await dialog.showMessageBox(parent, {
+    type: "question",
+    title: "Camera Permission — J.A.R.V.I.S.",
+    message: "Allow J.A.R.V.I.S. to access your camera for hand-gesture control?",
+    detail:
+      "Runs locally via the Python MediaPipe sidecar in background mode (index pointer, pinch click, pinch-hold to close window, two-finger scroll, fist play/pause, open palm to wake Jarvis) and reads gestures aloud. Video never leaves your PC.",
+    buttons: ["Allow Camera", "Deny"],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    checkboxLabel: "Remember my choice",
+    checkboxChecked: true,
+  });
+
+  const allowed = result.response === 0;
+  if (result.checkboxChecked) {
+    saveGestureConfig({
+      ...cfg,
+      permission: allowed ? "granted" : "denied",
+      enabled: allowed ? cfg.enabled : false,
+    });
+  } else if (!allowed) {
+    saveGestureConfig({ ...cfg, enabled: false });
+  }
+  broadcastGestureStatus();
+  return allowed;
+}
+
+function sendGestureCommand(cmd) {
+  if (gestureProcess && gestureProcess.stdin && !gestureProcess.stdin.destroyed) {
+    try {
+      gestureProcess.stdin.write(`${cmd}\n`);
+    } catch {
+      /* ignore broken pipe */
+    }
+  }
+}
+
+function stopGestureSidecar(persistDisabled = false) {
+  if (persistDisabled) {
+    const cfg = loadGestureConfig();
+    saveGestureConfig({ ...cfg, enabled: false });
+  }
+  if (gestureProcess) {
+    const proc = gestureProcess;
+    gestureProcess = null;
+    sendGestureCommand("stop");
+    try {
+      proc.stdin?.end();
+    } catch {
+      /* ignore */
+    }
+    setTimeout(() => {
+      try {
+        if (!proc.killed) proc.kill();
+      } catch {
+        /* ignore */
+      }
+    }, 600);
+  }
+  gestureBuffer = "";
+  gestureStatus = { ...gestureStatus, active: false, starting: false };
+  broadcastGestureStatus();
+}
+
+function handleGestureLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  let msg;
+  try {
+    msg = JSON.parse(trimmed);
+  } catch {
+    return;
+  }
+  if (msg.event === "ready") {
+    gestureStatus = { ...gestureStatus, active: true, starting: false, error: null };
+    const cfg = loadGestureConfig();
+    if (cfg.muted) sendGestureCommand("mute");
+    broadcastGestureStatus();
+    return;
+  }
+  if (msg.event === "gesture") {
+    if (msg.action === "wake_jarvis") {
+      triggerGlobalVoice();
+    }
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("gesture-event", msg);
+    }
+    return;
+  }
+  if (msg.event === "speak") {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("gesture-speak", String(msg.text || ""));
+    }
+    return;
+  }
+  if (msg.event === "error") {
+    const errMsg = String(msg.message || "Camera gesture service failed.");
+    gestureStatus = { ...gestureStatus, active: false, starting: false, error: errMsg };
+    if (msg.code === "camera_unavailable" || msg.code === "camera_permission_denied") {
+      const cfg = loadGestureConfig();
+      saveGestureConfig({ ...cfg, enabled: false });
+      showDesktopAlert("J.A.R.V.I.S. Camera", errMsg);
+    }
+    broadcastGestureStatus();
+  }
+}
+
+async function setGestureEnabled(enabled) {
+  const cfg = loadGestureConfig();
+  if (!enabled) {
+    stopGestureSidecar(true);
+    return getGestureStatus();
+  }
+
+  const allowed = await requestCameraPermission(false);
+  if (!allowed) {
+    gestureStatus = {
+      ...gestureStatus,
+      active: false,
+      starting: false,
+      error: "Camera permission denied.",
+    };
+    saveGestureConfig({ ...cfg, permission: loadGestureConfig().permission, enabled: false });
+    broadcastGestureStatus();
+    return getGestureStatus();
+  }
+
+  saveGestureConfig({ ...loadGestureConfig(), enabled: true });
+  if (gestureProcess) {
+    return getGestureStatus();
+  }
+
+  const runner = resolveGestureSidecar();
+  if (!runner) {
+    const msg = "Python gesture sidecar script (python-gesture/gesture_service.py) was not found.";
+    gestureStatus = { ...gestureStatus, active: false, starting: false, error: msg };
+    saveGestureConfig({ ...loadGestureConfig(), enabled: false });
+    broadcastGestureStatus();
+    return getGestureStatus();
+  }
+
+  gestureStatus = { ...gestureStatus, starting: true, error: null };
+  broadcastGestureStatus();
+
+  const child = spawn(runner.command, runner.args, {
+    cwd: runner.sidecarDir,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    env: {
+      ...process.env,
+      MPLCONFIGDIR: path.join(app.getPath("temp"), "jarvis_mplconfig"),
+      PYTHONUNBUFFERED: "1",
+    },
+  });
+  gestureProcess = child;
+
+  child.stdout.on("data", (chunk) => {
+    gestureBuffer += chunk.toString("utf8");
+    const lines = gestureBuffer.split(/\r?\n/);
+    gestureBuffer = lines.pop() ?? "";
+    for (const line of lines) handleGestureLine(line);
+  });
+
+  child.stderr.on("data", (chunk) => {
+    const text = chunk.toString("utf8").trim();
+    if (text && gestureStatus.starting) {
+      // Surface critical startup errors while ignoring noisy MediaPipe INFO logs.
+      if (/Traceback|Error|Exception/i.test(text)) {
+        gestureStatus = { ...gestureStatus, error: text.slice(0, 300) };
+      }
+    }
+  });
+
+  child.on("error", (err) => {
+    if (gestureProcess === child) gestureProcess = null;
+    gestureStatus = {
+      ...gestureStatus,
+      active: false,
+      starting: false,
+      error: `Failed to start Python gesture sidecar: ${err.message}`,
+    };
+    saveGestureConfig({ ...loadGestureConfig(), enabled: false });
+    broadcastGestureStatus();
+  });
+
+  child.on("exit", (code) => {
+    if (gestureProcess === child) gestureProcess = null;
+    gestureStatus = {
+      ...gestureStatus,
+      active: false,
+      starting: false,
+      ...(code && code !== 0 && !gestureStatus.error
+        ? { error: `Gesture sidecar exited with code ${code}` }
+        : {}),
+    };
+    broadcastGestureStatus();
+  });
+
+  return getGestureStatus();
+}
+
+function setGestureSpeech(speechOn) {
+  const muted = !speechOn;
+  const cfg = loadGestureConfig();
+  saveGestureConfig({ ...cfg, muted });
+  gestureStatus = { ...gestureStatus, muted };
+  sendGestureCommand(muted ? "mute" : "unmute");
+  broadcastGestureStatus();
+}
 
 app.setAppUserModelId("com.indusforge.jarvis");
 const gotSingleLock = app.requestSingleInstanceLock();
@@ -167,10 +484,28 @@ function registerVoiceShortcut(accel) {
 
 function rebuildTrayMenu() {
   if (!tray) return;
+  const gStatus = getGestureStatus();
   const menu = Menu.buildFromTemplate([
     { label: "Voice Activate (" + activeShortcut + ")", click: () => triggerGlobalVoice() },
     { label: "Pop Out Over Windows", click: () => enterPopout(true) },
     { label: "Show Full J.A.R.V.I.S.", click: () => exitPopout() },
+    { type: "separator" },
+    {
+      label: gStatus.starting
+        ? "Hand Gesture Camera (Starting...)"
+        : "Hand Gesture Camera",
+      type: "checkbox",
+      checked: gStatus.active || gStatus.starting,
+      click: (item) => {
+        void setGestureEnabled(item.checked);
+      },
+    },
+    {
+      label: "Camera Permission Settings...",
+      click: () => {
+        void requestCameraPermission(true);
+      },
+    },
     { type: "separator" },
     {
       label: "Launch on Windows Startup",
@@ -244,14 +579,33 @@ function createWindow() {
     }
   });
 
-  // Allow microphone / media so voice commands and wake-word work in-app.
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+  // Allow microphone / notifications seamlessly while prompting explicitly before granting camera access.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const wantsVideo =
+      permission === "videoCapture" ||
+      (permission === "media" &&
+        Array.isArray(details?.mediaTypes) &&
+        details.mediaTypes.includes("video"));
+    if (wantsVideo) {
+      void requestCameraPermission(false).then((ok) => callback(ok));
+      return;
+    }
     const allowed = ["media", "mediaKeySystem", "audioCapture", "speaker-selection", "notifications"];
     callback(allowed.includes(permission));
   });
-  session.defaultSession.setPermissionCheckHandler((_wc, permission) =>
-    ["media", "mediaKeySystem", "audioCapture", "speaker-selection", "notifications"].includes(permission),
-  );
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+    if (
+      permission === "videoCapture" ||
+      (permission === "media" &&
+        Array.isArray(details?.mediaTypes) &&
+        details.mediaTypes.includes("video"))
+    ) {
+      return loadGestureConfig().permission === "granted";
+    }
+    return ["media", "mediaKeySystem", "audioCapture", "speaker-selection", "notifications"].includes(
+      permission,
+    );
+  });
 
   // Open external links (ChatGPT, Gemini, Claude, etc.) in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -280,19 +634,7 @@ ipcMain.on("quit-app", () => {
 });
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
 ipcMain.on("show-notification", (_e, payload) => {
-  try {
-    if (!Notification.isSupported()) return;
-    const title = typeof payload?.title === "string" ? payload.title : "J.A.R.V.I.S.";
-    const body = typeof payload?.body === "string" ? payload.body : "";
-    new Notification({
-      title,
-      body,
-      icon: path.join(__dirname, "icon.png"),
-      urgency: "critical",
-    }).show();
-  } catch {
-    /* ignore */
-  }
+  showDesktopAlert(payload?.title, payload?.body);
 });
 ipcMain.on("set-voice-shortcut", (_e, accel) => registerVoiceShortcut(accel));
 ipcMain.on("set-popout-on-exit", (_e, on) => {
@@ -300,11 +642,19 @@ ipcMain.on("set-popout-on-exit", (_e, on) => {
 });
 ipcMain.on("set-auto-launch", (_e, on) => setAutoLaunch(on));
 ipcMain.handle("get-auto-launch", () => getAutoLaunch());
+ipcMain.handle("request-camera-permission", (_e, force) => requestCameraPermission(Boolean(force)));
+ipcMain.handle("set-gesture-enabled", (_e, on) => setGestureEnabled(Boolean(on)));
+ipcMain.on("set-gesture-speech", (_e, on) => setGestureSpeech(Boolean(on)));
+ipcMain.handle("get-gesture-status", () => getGestureStatus());
 
 app.whenReady().then(() => {
   createWindow();
   createTray();
   registerVoiceShortcut(activeShortcut);
+  const cfg = loadGestureConfig();
+  if (cfg.enabled && cfg.permission === "granted") {
+    void setGestureEnabled(true);
+  }
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else if (mainWin && !mainWin.isVisible()) enterPopout(true);
@@ -313,10 +663,12 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  stopGestureSidecar(false);
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  stopGestureSidecar(false);
 });
 
 app.on("window-all-closed", () => {

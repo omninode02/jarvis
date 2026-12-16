@@ -22,6 +22,12 @@ dist-electron
 .vercel/
 .dev.vars
 
+# Python gesture sidecar
+python-gesture/.venv/
+python-gesture/**/__pycache__/
+python-gesture/**/*.pyc
+python-gesture/models/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

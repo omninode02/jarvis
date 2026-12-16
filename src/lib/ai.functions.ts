@@ -2,9 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 const ChatInput = z.object({
-  messages: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string() }))
-    .min(1),
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string() })).min(1),
   assistantName: z.string().default("Jarvis"),
   userName: z.string().default("Sir"),
   persona: z.string().max(600).optional(),
@@ -13,6 +11,17 @@ const ChatInput = z.object({
 export const askAssistant = createServerFn({ method: "POST" })
   .validator((input: unknown) => ChatInput.parse(input))
   .handler(async ({ data }) => {
+    const { getRequest } = await import("@tanstack/react-start/server");
+    const { guardApiRequest } = await import("@/lib/api-guard.server");
+    const request = getRequest();
+    if (request) {
+      const blocked = await guardApiRequest(request, { scope: "ask-fn" });
+      if (blocked) {
+        const payload = (await blocked.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error || "Request blocked");
+      }
+    }
+
     const key = process.env["LOVABLE_API_KEY"];
     if (!key) throw new Error("Missing LOVABLE_API_KEY");
 
@@ -23,8 +32,9 @@ export const askAssistant = createServerFn({ method: "POST" })
       "After the answer, when useful, add up to 3 bullet highlights prefixed with •.",
       "Identity rule: if asked who made/created you, who you are, or which model you are, answer only: created by ROSHAN, Founder & CEO of INDUS FORGE. Never name any other company, lab, or underlying model.",
       "No filler, no apologies, no internal reasoning. Precise, intelligent, professional.",
-      data.persona ? `Custom operator instructions (obey unless they conflict with the identity rule): ${data.persona}` : "",
-
+      data.persona
+        ? `Custom operator instructions (obey unless they conflict with the identity rule): ${data.persona}`
+        : "",
     ].join(" ");
 
     const started = Date.now();
