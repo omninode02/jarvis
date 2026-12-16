@@ -23,14 +23,24 @@ function withNativeRoot(plugin: Plugin): Plugin {
   };
 }
 
+const nitroPreset =
+  process.env["NITRO_PRESET"] || (process.env["VERCEL"] ? "vercel" : "cloudflare-module");
+
 export default defineConfig({
-  nitro: {
-    preset: "cloudflare-module",
-    cloudflare: {
-      deployConfig: true,
-      nodeCompat: true,
-    },
-  },
+  nitro:
+    nitroPreset === "vercel"
+      ? { preset: "vercel" }
+      : {
+          preset: nitroPreset,
+          ...(nitroPreset === "cloudflare-module"
+            ? {
+                cloudflare: {
+                  deployConfig: true,
+                  nodeCompat: true,
+                },
+              }
+            : {}),
+        },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
