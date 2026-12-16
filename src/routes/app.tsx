@@ -201,7 +201,8 @@ function nextSentence(text: string, from: number) {
 
 function Index() {
   const navigate = useNavigate();
-  const { user, signedIn, authError, clearAuthError } = useAuth();
+  const { user, signedIn, ready, authError, clearAuthError } = useAuth();
+  const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
   const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
   const memory = useMemory();
   /** Latest interim transcript — used as a fallback when wake-word capture times out. */
@@ -1025,9 +1026,17 @@ function Index() {
     return () => clearTimeout(t);
   }, [convo, busy, voice.speaking, voice.listening, captureAfterWake]);
 
+  // Require an authenticated session before accessing the /app console.
+  useEffect(() => {
+    if (ready && !signedIn) {
+      const targetNext = isPopupWindow ? "/app?popout=1" : "/app";
+      void navigate({ to: "/auth", search: { next: targetNext }, replace: true });
+    }
+  }, [isPopupWindow, navigate, ready, signedIn]);
+
   // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
   const wake = useWakeWord({
-    enabled: settings.wakeWord && !booting && !convo,
+    enabled: signedIn && settings.wakeWord && !booting && !convo,
     phrase: settings.wakePhrase,
     lang: settings.micLang,
     paused: booting || busy || convo || voice.listening || voice.speaking || settingsOpen,
@@ -1256,8 +1265,16 @@ function Index() {
 
   const subtitle = "NEURAL CORE ONLINE";
 
-  // Keep the dark canvas painted while settings hydrate so there is no white flash.
-  if (!loaded) return <div className="min-h-screen bg-[oklch(0.115_0.004_260)]" />;
+  // Keep the dark canvas painted while settings or auth session hydrate / redirect.
+  if (!loaded || !ready || !signedIn) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[oklch(0.115_0.004_260)] px-4">
+        <p className="font-mono text-xs tracking-[0.2em] text-muted-foreground uppercase">
+          {!ready || !loaded ? "Verifying operator session…" : "Redirecting to sign in…"}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1365,6 +1382,40 @@ function Index() {
           onToggleGesture={isDesktopApp ? () => void toggleGestureVision() : undefined}
           gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
         />
+
+        {!syncBannerDismissed && (
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+              />
+              <span className="truncate font-mono text-[0.68rem] text-foreground/90">
+                Cloud Sync Active · {user?.email ?? "Operator"}
+              </span>
+              <span className="hidden text-[0.68rem] text-muted-foreground md:inline">
+                Threads, memory, settings &amp; reminders synced across Web &amp; Desktop
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-white/25"
+              >
+                Account &amp; Sync
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncBannerDismissed(true)}
+                aria-label="Dismiss cloud sync banner"
+                className="px-1 text-xs text-muted-foreground transition hover:text-foreground"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
 
         <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">
           <div className="hidden h-full min-h-0 xl:block">

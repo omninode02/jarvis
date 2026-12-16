@@ -72,20 +72,34 @@ function AuthPage() {
           }}
           onSkip={() => {
             clearAuthError();
-            void navigate({ to: "/app" });
+            void navigate({ to: "/" });
           }}
-          skipLabel="Launch Jarvis Console (continue as guest)"
+          skipLabel="Back to J.A.R.V.I.S. overview"
         />
 
+        <div className="grid w-full grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
+            <p className="font-mono text-[0.62rem] font-semibold text-foreground uppercase">
+              Cloud Sync
+            </p>
+            <p className="mt-0.5 text-[0.62rem] text-muted-foreground">Threads &amp; memory</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
+            <p className="font-mono text-[0.62rem] font-semibold text-foreground uppercase">
+              Cross-Device
+            </p>
+            <p className="mt-0.5 text-[0.62rem] text-muted-foreground">Web + Windows app</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
+            <p className="font-mono text-[0.62rem] font-semibold text-foreground uppercase">
+              Reminders
+            </p>
+            <p className="mt-0.5 text-[0.62rem] text-muted-foreground">Synced alerts</p>
+          </div>
+        </div>
+
         <div className="mt-1 flex items-center gap-3 font-mono text-[0.62rem] tracking-widest text-muted-foreground/70 uppercase">
-          <span>Indus Forge · Cloud Sync</span>
-          <span aria-hidden="true">·</span>
-          <Link
-            to="/"
-            className="underline-offset-4 transition hover:text-foreground hover:underline"
-          >
-            Landing Overview
-          </Link>
+          <span>Indus Forge · Operator Access</span>
         </div>
       </div>
     </main>
