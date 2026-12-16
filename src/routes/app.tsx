@@ -36,7 +36,15 @@ import { useCloudSync } from "@/hooks/useCloudSync";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
-import { parseCommand, parseLocalUtility, launch } from "@/services/automation";
+import {
+  parseCommand,
+  parseLocalControlCommand,
+  executeLocalControlCommand,
+  parseLocalUtility,
+  launch,
+  type LocalControlPayload,
+  type LocalControlActionResult,
+} from "@/services/automation";
 import {
   parseReminder,
   parseTimer,
@@ -80,6 +88,7 @@ type DesktopBridge = {
   setGestureEnabled?: (on: boolean) => Promise<GestureBridgeStatus>;
   setGestureSpeech?: (on: boolean) => void;
   getGestureStatus?: () => Promise<GestureBridgeStatus>;
+  runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
   onPopoutChange?: (cb: (on: boolean) => void) => () => void;
@@ -558,6 +567,30 @@ function Index() {
           setBusy(false);
         }
         return;
+      }
+
+      if (!image) {
+        const localControl = parseLocalControlCommand(cleaned || text);
+        if (localControl) {
+          setBusy(true);
+          const startedControl = performance.now();
+          try {
+            const res = await executeLocalControlCommand(localControl);
+            if (res) {
+              push("assistant", res.reply);
+              say(res.spoken ?? res.reply);
+              setStats((s) => ({
+                ...s,
+                responseMs: Math.round(performance.now() - startedControl),
+                confidence: 100,
+                search: res.tag,
+              }));
+            }
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
       }
 
       const command = parseCommand(cleaned || text);

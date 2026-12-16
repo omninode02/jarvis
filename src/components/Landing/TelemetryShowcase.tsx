@@ -7,6 +7,8 @@ import {
   Compass,
   Cpu,
   Database,
+  Download,
+  FileArchive,
   Globe,
   Hand,
   KeyRound,
@@ -21,6 +23,8 @@ import {
   Volume2,
   Waypoints,
 } from "lucide-react";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
+import { HAS_DIRECT_INSTALLER, SOURCE_ARCHIVE_URL, WINDOWS_DOWNLOAD_URL } from "@/lib/download";
 
 type VoiceTabId = "live-relay" | "fallback-chain" | "memory-search";
 
@@ -141,6 +145,7 @@ type CompanionMode = "tray" | "gestures";
 export function TelemetryShowcase() {
   const [activeTab, setActiveTab] = useState<VoiceTabId>("live-relay");
   const [companionMode, setCompanionMode] = useState<CompanionMode>("tray");
+  const pwa = usePwaInstall();
 
   const currentTab = VOICE_TABS.find((t) => t.id === activeTab) ?? DEFAULT_VOICE_TAB;
 
@@ -411,17 +416,47 @@ export function TelemetryShowcase() {
             </div>
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Link
-                to="/app"
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-md border border-amber-300/60 bg-amber-400 px-5 py-2.5 font-mono text-xs font-semibold tracking-wider text-slate-950 uppercase transition hover:bg-amber-300"
+              <a
+                href={WINDOWS_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={HAS_DIRECT_INSTALLER ? "JARVIS-Setup.exe" : undefined}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-amber-300/60 bg-amber-400 px-5 py-2.5 font-mono text-xs font-semibold tracking-wider text-slate-950 uppercase transition hover:bg-amber-300"
               >
-                Open Web & Desktop Console
-                <ArrowUpRight className="size-4" aria-hidden="true" />
-              </Link>
-              <span className="font-mono text-xs text-slate-300">
-                Uses <code className="text-cyan-300">npm run desktop</code> in repo
-              </span>
+                <Download className="size-4" aria-hidden="true" />
+                {HAS_DIRECT_INSTALLER ? "Download Windows .exe" : "Download Windows Release"}
+              </a>
+
+              <a
+                href={SOURCE_ARCHIVE_URL}
+                download="jarvis-main.zip"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-cyan-400/40 bg-cyan-400/10 px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-cyan-100 uppercase transition hover:border-cyan-300 hover:bg-cyan-400/20"
+              >
+                <FileArchive className="size-4 text-cyan-300" aria-hidden="true" />
+                Download Source (.zip)
+              </a>
+
+              {pwa.canInstall && (
+                <button
+                  type="button"
+                  onClick={() => void pwa.install()}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-white/25 bg-white/[0.06] px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-white uppercase transition hover:border-cyan-300"
+                >
+                  <ArrowUpRight className="size-4 text-cyan-300" aria-hidden="true" />
+                  Install Web App
+                </button>
+              )}
             </div>
+            <p className="mt-3 font-mono text-[0.7rem] text-slate-300">
+              {pwa.installed
+                ? "Installed as a standalone Web App. "
+                : "Windows installer packages built on GitHub Releases (.exe), or run "}
+              {!pwa.installed && (
+                <>
+                  <code className="text-cyan-300">npm run desktop</code> from the source archive.
+                </>
+              )}
+            </p>
           </div>
 
           {/* Right Hardware Spec Readout */}

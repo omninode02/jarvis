@@ -130,7 +130,10 @@ export function siteUrl(key: string) {
 
 /** Parse a natural-language command into a browser action. Returns null if not an automation command. */
 export function parseCommand(raw: string): AutomationResult {
-  const text = raw.trim().toLowerCase().replace(/[.!?]+$/, "");
+  const text = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "");
   if (!text) return null;
 
   // "play <query> on youtube" / "play <query>"
@@ -138,7 +141,12 @@ export function parseCommand(raw: string): AutomationResult {
   if (play) {
     const query = play[1] ?? "";
     const site = SITES[play[2] ?? "youtube"] ?? SITES["youtube"]!;
-    if (site?.search) return { url: site.search(query), reply: `Playing "${query}" on ${site.label}.`, label: site.label };
+    if (site?.search)
+      return {
+        url: site.search(query),
+        reply: `Playing "${query}" on ${site.label}.`,
+        label: site.label,
+      };
   }
 
   // "search <site> for <query>" / "search for <query> on <site>"
@@ -150,8 +158,18 @@ export function parseCommand(raw: string): AutomationResult {
     const b = searchMatch[2] ?? "";
     const siteA = findSite(a);
     const siteB = findSite(b);
-    if (siteA?.search) return { url: siteA.search(b), reply: `Searching ${siteA.label} for "${b}".`, label: siteA.label };
-    if (siteB?.search) return { url: siteB.search(a), reply: `Searching ${siteB.label} for "${a}".`, label: siteB.label };
+    if (siteA?.search)
+      return {
+        url: siteA.search(b),
+        reply: `Searching ${siteA.label} for "${b}".`,
+        label: siteA.label,
+      };
+    if (siteB?.search)
+      return {
+        url: siteB.search(a),
+        reply: `Searching ${siteB.label} for "${a}".`,
+        label: siteB.label,
+      };
   }
 
   // plain "search <query>" / "google <query>" → Google
@@ -165,7 +183,9 @@ export function parseCommand(raw: string): AutomationResult {
   }
 
   // "ask <llm/site> <prompt>" / "ask <llm> about <topic>"
-  const askMatch = text.match(/^(?:ask|query|prompt)\s+([a-z0-9 ]+?)\s+(?:to\s+|about\s+|for\s+)?(.+)$/);
+  const askMatch = text.match(
+    /^(?:ask|query|prompt)\s+([a-z0-9 ]+?)\s+(?:to\s+|about\s+|for\s+)?(.+)$/,
+  );
   if (askMatch?.[1] && askMatch[2]) {
     const site = findSite(askMatch[1].trim());
     if (site) {
@@ -214,7 +234,8 @@ export function parseCommand(raw: string): AutomationResult {
   }
 
   // bare target: "youtube", "netflix", "example.com", "https://…"
-  if (/^https?:\/\//.test(text)) return { url: text, reply: `Navigating to ${text}.`, label: "Web" };
+  if (/^https?:\/\//.test(text))
+    return { url: text, reply: `Navigating to ${text}.`, label: "Web" };
   if (/^[\w-]+\.[a-z]{2,}(\/\S*)?$/.test(text)) {
     return { url: `https://${text}`, reply: `Navigating to ${text}.`, label: text };
   }
@@ -258,6 +279,325 @@ export function launch(url: string, targetWindow?: Window | null): boolean {
   return false;
 }
 
+export type LocalControlPayload = {
+  kind: "app" | "folder" | "system";
+  id: string;
+  value?: number | undefined;
+};
+
+export type LocalControlActionResult = {
+  ok: boolean;
+  reply: string;
+  spoken?: string | undefined;
+  cancelled?: boolean | undefined;
+};
+
+export type LocalControlMatch = {
+  payload: LocalControlPayload;
+  label: string;
+};
+
+type DesktopLocalBridge = {
+  runLocalAction?:
+    ((payload: LocalControlPayload) => Promise<LocalControlActionResult>) | undefined;
+};
+
+const LOCAL_APPS: Record<string, { id: string; label: string }> = {
+  vscode: { id: "vscode", label: "VS Code" },
+  "vs code": { id: "vscode", label: "VS Code" },
+  "visual studio code": { id: "vscode", label: "VS Code" },
+  "code editor": { id: "vscode", label: "VS Code" },
+  cursor: { id: "cursor", label: "Cursor" },
+  "cursor ide": { id: "cursor", label: "Cursor" },
+  "cursor editor": { id: "cursor", label: "Cursor" },
+  terminal: { id: "terminal", label: "Windows Terminal" },
+  "windows terminal": { id: "terminal", label: "Windows Terminal" },
+  wt: { id: "terminal", label: "Windows Terminal" },
+  powershell: { id: "powershell", label: "PowerShell" },
+  pwsh: { id: "powershell", label: "PowerShell" },
+  "power shell": { id: "powershell", label: "PowerShell" },
+  cmd: { id: "cmd", label: "Command Prompt" },
+  "command prompt": { id: "cmd", label: "Command Prompt" },
+  explorer: { id: "explorer", label: "File Explorer" },
+  "file explorer": { id: "explorer", label: "File Explorer" },
+  files: { id: "explorer", label: "File Explorer" },
+  "my computer": { id: "explorer", label: "File Explorer" },
+  "this pc": { id: "explorer", label: "File Explorer" },
+  notepad: { id: "notepad", label: "Notepad" },
+  calculator: { id: "calculator", label: "Calculator" },
+  calc: { id: "calculator", label: "Calculator" },
+  paint: { id: "paint", label: "Paint" },
+  mspaint: { id: "paint", label: "Paint" },
+  "ms paint": { id: "paint", label: "Paint" },
+  "snipping tool": { id: "snipping_tool", label: "Snipping Tool" },
+  "screen snip": { id: "snipping_tool", label: "Snipping Tool" },
+  snip: { id: "snipping_tool", label: "Snipping Tool" },
+  "task manager": { id: "task_manager", label: "Task Manager" },
+  taskmgr: { id: "task_manager", label: "Task Manager" },
+  "control panel": { id: "control_panel", label: "Control Panel" },
+  "windows settings": { id: "settings", label: "Windows Settings" },
+  "system settings": { id: "settings", label: "Windows Settings" },
+  "pc settings": { id: "settings", label: "Windows Settings" },
+  "sound settings": { id: "sound_settings", label: "Sound Settings" },
+  "audio settings": { id: "sound_settings", label: "Sound Settings" },
+  "display settings": { id: "display_settings", label: "Display Settings" },
+  "wifi settings": { id: "wifi_settings", label: "Wi-Fi Settings" },
+  "wi-fi settings": { id: "wifi_settings", label: "Wi-Fi Settings" },
+  "bluetooth settings": { id: "bluetooth_settings", label: "Bluetooth Settings" },
+  "device manager": { id: "device_manager", label: "Device Manager" },
+  chrome: { id: "chrome", label: "Google Chrome" },
+  "google chrome": { id: "chrome", label: "Google Chrome" },
+  edge: { id: "edge", label: "Microsoft Edge" },
+  "microsoft edge": { id: "edge", label: "Microsoft Edge" },
+  "spotify app": { id: "spotify_app", label: "Spotify Desktop" },
+  "spotify desktop": { id: "spotify_app", label: "Spotify Desktop" },
+  "desktop spotify": { id: "spotify_app", label: "Spotify Desktop" },
+  "discord app": { id: "discord_app", label: "Discord Desktop" },
+  "discord desktop": { id: "discord_app", label: "Discord Desktop" },
+  "desktop discord": { id: "discord_app", label: "Discord Desktop" },
+  word: { id: "word", label: "Microsoft Word" },
+  "microsoft word": { id: "word", label: "Microsoft Word" },
+  "ms word": { id: "word", label: "Microsoft Word" },
+  excel: { id: "excel", label: "Microsoft Excel" },
+  "microsoft excel": { id: "excel", label: "Microsoft Excel" },
+  "ms excel": { id: "excel", label: "Microsoft Excel" },
+  powerpoint: { id: "powerpoint", label: "Microsoft PowerPoint" },
+  "microsoft powerpoint": { id: "powerpoint", label: "Microsoft PowerPoint" },
+  "ms powerpoint": { id: "powerpoint", label: "Microsoft PowerPoint" },
+};
+
+const LOCAL_FOLDERS: Record<string, { id: string; label: string }> = {
+  downloads: { id: "downloads", label: "Downloads" },
+  "downloads folder": { id: "downloads", label: "Downloads" },
+  documents: { id: "documents", label: "Documents" },
+  "documents folder": { id: "documents", label: "Documents" },
+  desktop: { id: "desktop", label: "Desktop" },
+  "desktop folder": { id: "desktop", label: "Desktop" },
+  pictures: { id: "pictures", label: "Pictures" },
+  "pictures folder": { id: "pictures", label: "Pictures" },
+  "photos folder": { id: "pictures", label: "Pictures" },
+  music: { id: "music", label: "Music" },
+  "music folder": { id: "music", label: "Music" },
+  videos: { id: "videos", label: "Videos" },
+  "videos folder": { id: "videos", label: "Videos" },
+  "home folder": { id: "home", label: "Home" },
+  "user folder": { id: "home", label: "Home" },
+};
+
+/** Parses local Windows desktop app launch, user folder, and OS system control commands. */
+export function parseLocalControlCommand(raw: string): LocalControlMatch | null {
+  const text = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, "")
+    .replace(/\s+(?:please|now|for me)$/g, "")
+    .trim();
+  if (!text) return null;
+
+  // Never intercept explicit informational questions ("how do I mute volume")
+  if (/^(?:how|why|what|when|where|can you explain|tell me about)\b/.test(text)) {
+    return null;
+  }
+
+  // Audio & volume
+  if (
+    /^(?:(?:toggle\s+)?mute|unmute)(?:\s+(?:the\s+)?(?:system\s+|pc\s+|computer\s+)?(?:volume|sound|audio|speakers?))?$/.test(
+      text,
+    ) ||
+    /^(?:turn\s+)?mute\s+(?:the\s+)?(?:volume|sound|audio)$/.test(text)
+  ) {
+    return { payload: { kind: "system", id: "volume_mute" }, label: "System Volume Mute" };
+  }
+
+  const volUp = text.match(
+    /^(?:(?:turn|set)\s+(?:the\s+)?volume\s+up|volume\s+up|(?:increase|raise|boost)\s+(?:the\s+)?(?:system\s+|pc\s+)?volume|louder)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?$/,
+  );
+  if (volUp) {
+    const step = volUp[1] ? Number(volUp[1]) : undefined;
+    return {
+      payload: { kind: "system", id: "volume_up", ...(step ? { value: step } : {}) },
+      label: "Volume Up",
+    };
+  }
+
+  const volDown = text.match(
+    /^(?:(?:turn|set)\s+(?:the\s+)?volume\s+down|volume\s+down|(?:decrease|lower|reduce)\s+(?:the\s+)?(?:system\s+|pc\s+)?volume|quieter)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?$/,
+  );
+  if (volDown) {
+    const step = volDown[1] ? Number(volDown[1]) : undefined;
+    return {
+      payload: { kind: "system", id: "volume_down", ...(step ? { value: step } : {}) },
+      label: "Volume Down",
+    };
+  }
+
+  // Media transport
+  if (
+    /^(?:(?:play|pause|resume|toggle)\s+(?:media|playback|music|audio)|play\s*\/?\s*pause|pause\s+video)$/.test(
+      text,
+    )
+  ) {
+    return { payload: { kind: "system", id: "media_play_pause" }, label: "Media Play / Pause" };
+  }
+  if (/^(?:next\s+(?:song|track)|skip\s+(?:this\s+)?(?:song|track))$/.test(text)) {
+    return { payload: { kind: "system", id: "media_next" }, label: "Next Track" };
+  }
+  if (/^(?:(?:previous|prev|last)\s+(?:song|track))$/.test(text)) {
+    return { payload: { kind: "system", id: "media_prev" }, label: "Previous Track" };
+  }
+
+  // Display brightness
+  const brightSet =
+    text.match(
+      /^(?:set|change|adjust)\s+(?:the\s+)?(?:screen\s+|display\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?$/,
+    ) || text.match(/^brightness\s+(?:to\s+)?(\d{1,3})\s*%?$/);
+  if (brightSet?.[1]) {
+    const pct = Math.max(5, Math.min(100, Number(brightSet[1])));
+    return {
+      payload: { kind: "system", id: "brightness_set", value: pct },
+      label: `Display Brightness (${pct}%)`,
+    };
+  }
+
+  const brightUp = text.match(
+    /^(?:(?:turn|set)\s+(?:the\s+)?(?:screen\s+)?brightness\s+up|brightness\s+up|(?:increase|raise)\s+(?:the\s+)?(?:screen\s+)?brightness)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?$/,
+  );
+  if (brightUp) {
+    const delta = brightUp[1] ? Number(brightUp[1]) : undefined;
+    return {
+      payload: { kind: "system", id: "brightness_up", ...(delta ? { value: delta } : {}) },
+      label: "Brightness Up",
+    };
+  }
+
+  const brightDown = text.match(
+    /^(?:(?:turn|set)\s+(?:the\s+)?(?:screen\s+)?brightness\s+down|brightness\s+down|(?:decrease|lower|dim)\s+(?:the\s+)?(?:screen\s+)?brightness)(?:\s+(?:by\s+)?(\d{1,2})\s*%?)?$/,
+  );
+  if (brightDown) {
+    const delta = brightDown[1] ? Number(brightDown[1]) : undefined;
+    return {
+      payload: { kind: "system", id: "brightness_down", ...(delta ? { value: delta } : {}) },
+      label: "Brightness Down",
+    };
+  }
+
+  // Workspace, window, screenshot & power controls
+  if (/^(?:show\s+(?:the\s+)?desktop|minimize\s+all(?:\s+windows)?)$/.test(text)) {
+    return { payload: { kind: "system", id: "show_desktop" }, label: "Show Desktop" };
+  }
+  if (/^(?:restore|unminimize|show)\s+(?:all\s+)?windows$/.test(text)) {
+    return { payload: { kind: "system", id: "restore_windows" }, label: "Restore Windows" };
+  }
+  if (/^(?:switch\s+to\s+)?(?:next|right)\s+(?:virtual\s+)?desktop$/.test(text)) {
+    return { payload: { kind: "system", id: "desktop_next" }, label: "Next Virtual Desktop" };
+  }
+  if (/^(?:switch\s+to\s+)?(?:previous|prev|left)\s+(?:virtual\s+)?desktop$/.test(text)) {
+    return { payload: { kind: "system", id: "desktop_prev" }, label: "Previous Virtual Desktop" };
+  }
+  if (/^(?:minimize|hide)\s+(?:jarvis|this\s+window|console)$/.test(text)) {
+    return { payload: { kind: "system", id: "minimize_jarvis" }, label: "Minimize J.A.R.V.I.S." };
+  }
+  if (
+    /^(?:close\s+(?:the\s+|this\s+)?(?:active|current|foreground)\s+window|close\s+window)$/.test(
+      text,
+    )
+  ) {
+    return { payload: { kind: "system", id: "close_active_window" }, label: "Close Active Window" };
+  }
+  if (
+    /^(?:take\s+(?:a\s+)?screenshot|screenshot|capture\s+(?:the\s+)?screen|snip\s+(?:the\s+)?screen)$/.test(
+      text,
+    )
+  ) {
+    return { payload: { kind: "app", id: "snipping_tool" }, label: "Snipping Tool" };
+  }
+  if (/^lock\s+(?:the\s+|my\s+)?(?:screen|computer|pc|laptop|windows|session)$/.test(text)) {
+    return { payload: { kind: "system", id: "lock_screen" }, label: "Lock Windows" };
+  }
+  if (
+    /^(?:put\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|system)\s+to\s+sleep|sleep\s+(?:pc|computer|windows|mode))$/.test(
+      text,
+    )
+  ) {
+    return { payload: { kind: "system", id: "sleep" }, label: "Sleep PC" };
+  }
+  if (/^(?:restart|reboot)\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|windows|system)$/.test(text)) {
+    return { payload: { kind: "system", id: "restart" }, label: "Restart PC" };
+  }
+  if (
+    /^(?:shut\s*down|power\s+off|turn\s+off)\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|windows|system)$/.test(
+      text,
+    )
+  ) {
+    return { payload: { kind: "system", id: "shutdown" }, label: "Shut Down PC" };
+  }
+
+  // Open / launch / start folder or desktop app
+  const openMatch = text.match(/^(?:open|launch|start|run|pull up|show me|go to)\s+(.+)$/);
+  const baseTarget = (openMatch?.[1] ?? text).replace(/^(?:the|my)\s+/, "").trim();
+  const withoutWinPrefix = baseTarget.replace(/^windows\s+/, "").trim();
+  const strippedSuffix = withoutWinPrefix
+    .replace(/\s+(?:app|program|application|editor|ide)$/g, "")
+    .trim();
+
+  const candidates = [baseTarget, withoutWinPrefix, strippedSuffix];
+  if (openMatch) {
+    for (const c of candidates) {
+      const folder = LOCAL_FOLDERS[c];
+      if (folder) {
+        return { payload: { kind: "folder", id: folder.id }, label: `${folder.label} folder` };
+      }
+    }
+  }
+
+  for (const c of candidates) {
+    const app = LOCAL_APPS[c];
+    if (app) {
+      return { payload: { kind: "app", id: app.id }, label: app.label };
+    }
+  }
+
+  return null;
+}
+
+/** Executes an allowlisted local Windows app/OS command via Electron, or reports desktop requirement cleanly. */
+export async function executeLocalControlCommand(
+  match: LocalControlMatch,
+): Promise<LocalUtilityResult> {
+  const desktop =
+    typeof window !== "undefined"
+      ? (window as unknown as { jarvisDesktop?: DesktopLocalBridge }).jarvisDesktop
+      : undefined;
+
+  if (!desktop?.runLocalAction) {
+    return {
+      reply: `**${match.label}** requires the **J.A.R.V.I.S. Windows Desktop** companion (\`npm run desktop\`), because browsers block direct access to local apps and OS hardware controls.`,
+      spoken: `${match.label} requires the Jarvis Windows desktop app.`,
+      tag: "Desktop · App Required",
+    };
+  }
+
+  try {
+    const res = await desktop.runLocalAction(match.payload);
+    return {
+      reply: res.reply,
+      spoken: res.spoken ?? res.reply,
+      tag: res.ok
+        ? "Desktop · Local OS"
+        : res.cancelled
+          ? "Desktop · Cancelled"
+          : "Desktop · Unavailable",
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Desktop action failed.";
+    return {
+      reply: `Could not run **${match.label}**: ${msg}`,
+      spoken: `Could not run ${match.label}.`,
+      tag: "Desktop · Error",
+    };
+  }
+}
+
 export type LocalUtilityResult = {
   reply: string;
   spoken?: string | undefined;
@@ -269,9 +609,7 @@ export type LocalUtilityResult = {
 // ---------------------------------------------------------------------------
 
 type MathToken =
-  | { type: "num"; value: number }
-  | { type: "id"; value: string }
-  | { type: "op"; value: string };
+  { type: "num"; value: number } | { type: "id"; value: string } | { type: "op"; value: string };
 
 const MATH_CONSTS: Record<string, number> = {
   pi: Math.PI,
@@ -499,7 +837,10 @@ function tryMath(raw: string): LocalUtilityResult {
 
   // Avoid matching plain integers like "42" or dates like "2026-12-09" unless explicit math op/func exists.
   const hasMathSignal =
-    /[+*/%^()]/.test(cleaned) || /\b(?:sqrt|cbrt|abs|sin|cos|tan|log|log10|ln|log2|exp|round|floor|ceil|min|max)\s*\(/i.test(cleaned);
+    /[+*/%^()]/.test(cleaned) ||
+    /\b(?:sqrt|cbrt|abs|sin|cos|tan|log|log10|ln|log2|exp|round|floor|ceil|min|max)\s*\(/i.test(
+      cleaned,
+    );
   if (!hasMathSignal || /^\d{4}-\d{1,2}-\d{1,2}$/.test(cleaned)) return null;
 
   const tokens = tokenizeMath(cleaned);
@@ -519,7 +860,11 @@ function tryMath(raw: string): LocalUtilityResult {
 // 2. Unit Conversions
 // ---------------------------------------------------------------------------
 
-type LinearUnit = { group: "length" | "mass" | "volume" | "speed" | "data" | "time"; factor: number; label: string };
+type LinearUnit = {
+  group: "length" | "mass" | "volume" | "speed" | "data" | "time";
+  factor: number;
+  label: string;
+};
 
 const LINEAR_UNITS: Record<string, LinearUnit> = {
   // length -> meters
@@ -738,7 +1083,14 @@ function formatInZone(date: Date, iana: string): string {
 /** Iteratively resolve a target wall-clock hour/minute in an IANA timezone for today. */
 function wallTimeToUtc(hour24: number, minute: number, iana: string): Date {
   const now = new Date();
-  let guess = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour24, minute, 0);
+  let guess = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    hour24,
+    minute,
+    0,
+  );
   const partsFmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: iana,
     year: "numeric",
@@ -749,7 +1101,9 @@ function wallTimeToUtc(hour24: number, minute: number, iana: string): Date {
     hour12: false,
   });
   for (let pass = 0; pass < 3; pass++) {
-    const parts = Object.fromEntries(partsFmt.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+    const parts = Object.fromEntries(
+      partsFmt.formatToParts(new Date(guess)).map((p) => [p.type, p.value]),
+    );
     const gh = Number(parts["hour"]) % 24;
     const gm = Number(parts["minute"]);
     const diffMin = hour24 * 60 + minute - (gh * 60 + gm);
@@ -764,7 +1118,10 @@ function tryTimezone(raw: string): LocalUtilityResult {
   const cleaned = raw.trim().replace(/[?!.]+$/, "");
 
   // "what time in Tokyo" / "time in London"
-  const cityNow = /^(?:what(?:'s| is)(?: the)?\s+)?(?:current\s+)?time(?:\s+is\s+it)?\s+in\s+([a-zA-Z\s]+)$/i.exec(cleaned);
+  const cityNow =
+    /^(?:what(?:'s| is)(?: the)?\s+)?(?:current\s+)?time(?:\s+is\s+it)?\s+in\s+([a-zA-Z\s]+)$/i.exec(
+      cleaned,
+    );
   if (cityNow?.[1]) {
     const tz = findTz(cityNow[1]);
     if (!tz) return null;
@@ -887,7 +1244,10 @@ async function getFxRate(base: string): Promise<FxCacheEntry | null> {
       fetchedAt: Date.now(),
     };
     try {
-      const prev = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || "{}") as Record<string, FxCacheEntry>;
+      const prev = JSON.parse(localStorage.getItem(FX_CACHE_KEY) || "{}") as Record<
+        string,
+        FxCacheEntry
+      >;
       prev[base] = entry;
       localStorage.setItem(FX_CACHE_KEY, JSON.stringify(prev));
     } catch {

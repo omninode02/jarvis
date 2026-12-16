@@ -1,0 +1,65 @@
+name: Build Windows Desktop Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag (e.g. v1.0.0) to publish a GitHub Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Bundle MediaPipe HandLandmarker model for Python sidecar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path "python-gesture/models" | Out-Null
+          Invoke-WebRequest `
+            -Uri "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task" `
+            -OutFile "python-gesture/models/hand_landmarker.task"
+
+      - name: Build Windows NSIS installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win --config electron-builder.json --publish never
+
+      - name: Upload Windows installer build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-windows-installer
+          path: |
+            dist-electron/*.exe
+            dist-electron/latest.yml
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.inputs.release_tag, 'v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.release_tag }}
+          name: "J.A.R.V.I.S. AI OS Desktop (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.release_tag }})"
+          generate_release_notes: true
+          files: |
+            dist-electron/*.exe
+            dist-electron/latest.yml

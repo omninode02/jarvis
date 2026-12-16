@@ -15,6 +15,7 @@ const {
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { executeLocalAction, listLocalControlCapabilities } = require("./local-control.cjs");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
 // (all server-backed) keep working and the desktop app is never stale.
@@ -647,6 +648,10 @@ ipcMain.handle("request-camera-permission", (_e, force) => requestCameraPermissi
 ipcMain.handle("set-gesture-enabled", (_e, on) => setGestureEnabled(Boolean(on)));
 ipcMain.on("set-gesture-speech", (_e, on) => setGestureSpeech(Boolean(on)));
 ipcMain.handle("get-gesture-status", () => getGestureStatus());
+ipcMain.handle("run-local-action", (_e, payload) =>
+  executeLocalAction(payload, { app, shell, dialog, getMainWindow: () => mainWin }),
+);
+ipcMain.handle("get-local-capabilities", () => listLocalControlCapabilities());
 
 app.whenReady().then(() => {
   createWindow();

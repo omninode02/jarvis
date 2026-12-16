@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronRight,
   Cpu,
+  Download,
   Layers,
   LogIn,
   Menu,
@@ -18,6 +19,7 @@ import {
 import { ArcReactorHero } from "@/components/Landing/ArcReactorHero";
 import { TelemetryShowcase } from "@/components/Landing/TelemetryShowcase";
 import { useAuth } from "@/hooks/useAuth";
+import { WINDOWS_DOWNLOAD_URL } from "@/lib/download";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -204,7 +206,7 @@ function LandingPage() {
                   href="#desktop-companion"
                   className="font-mono text-xs tracking-wider whitespace-nowrap text-slate-300 uppercase transition hover:text-cyan-300"
                 >
-                  Desktop Companion
+                  Download
                 </a>
               </li>
             </ul>
@@ -308,7 +310,7 @@ function LandingPage() {
                   onClick={closeMobileMenu}
                   className="rounded-md px-3 py-2 font-mono text-xs tracking-wider text-slate-200 uppercase hover:bg-cyan-400/10 hover:text-cyan-200"
                 >
-                  Windows Companion
+                  Download Desktop App
                 </a>
                 {!signedIn && (
                   <Link
@@ -367,21 +369,24 @@ function LandingPage() {
                   <ChevronRight className="size-4" aria-hidden="true" />
                 </Link>
 
+                <a
+                  href={WINDOWS_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-amber-400/50 bg-amber-400/12 px-5 py-3 font-mono text-xs font-medium tracking-[0.12em] text-amber-200 uppercase transition hover:border-amber-300 hover:bg-amber-400/20"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  Download for Windows
+                </a>
+
                 <Link
                   to="/auth"
                   search={{ next: "/app" }}
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-amber-400/45 bg-amber-400/10 px-5 py-3 font-mono text-xs font-medium tracking-[0.12em] text-amber-200 uppercase transition hover:border-amber-300 hover:bg-amber-400/20"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-4 py-3 font-mono text-xs tracking-wider text-slate-200 uppercase transition hover:border-cyan-400/50 hover:text-cyan-200"
                 >
                   <LogIn className="size-4" aria-hidden="true" />
                   {signedIn ? "Account & Sync Active" : "Sign In · Cloud Sync"}
                 </Link>
-
-                <a
-                  href="#desktop-companion"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-white/15 bg-white/[0.03] px-4 py-3 font-mono text-xs tracking-wider text-slate-200 uppercase transition hover:border-cyan-400/50 hover:text-cyan-200"
-                >
-                  Windows Companion
-                </a>
               </div>
 
               {/* Compact Grounded Hardware Spec Grid */}
@@ -451,6 +456,14 @@ function LandingPage() {
               className="font-mono text-xs tracking-wider text-slate-300 uppercase transition hover:text-cyan-300"
             >
               Overview
+            </a>
+            <a
+              href={WINDOWS_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-mono text-xs tracking-wider text-amber-300 uppercase transition hover:text-amber-200"
+            >
+              Download
             </a>
             <Link
               to="/app"

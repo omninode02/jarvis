@@ -523,6 +523,23 @@ export function SettingsPanel({
                     <li>• Closed fist: Media Play / Pause</li>
                   </ul>
                 </div>
+                <div className="space-y-2 rounded-xl border border-border bg-white/[0.02] p-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium">Local Windows App &amp; OS Control</p>
+                    <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[0.6rem] text-muted-foreground uppercase">
+                      {isDesktop ? "Desktop Active" : "Desktop App Only"}
+                    </span>
+                  </div>
+                  <p className="text-[0.65rem] text-muted-foreground">
+                    Say or type natural Windows commands directly with zero LLM credits:
+                  </p>
+                  <ul className="grid grid-cols-1 gap-1 text-[0.65rem] text-muted-foreground sm:grid-cols-2">
+                    <li>• Open apps: VS Code, Terminal, Notepad, Calculator</li>
+                    <li>• Open folders: Downloads, Documents, Desktop</li>
+                    <li>• Audio &amp; media: Mute, Volume up/down, Next track</li>
+                    <li>• Display &amp; PC: Brightness %, Show Desktop, Lock screen</li>
+                  </ul>
+                </div>
               </TabsContent>
 
               <TabsContent value="look" className="mt-0 space-y-6">

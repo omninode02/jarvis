@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   setGestureEnabled: (on) => ipcRenderer.invoke("set-gesture-enabled", !!on),
   setGestureSpeech: (on) => ipcRenderer.send("set-gesture-speech", !!on),
   getGestureStatus: () => ipcRenderer.invoke("get-gesture-status"),
+  runLocalAction: (payload) => ipcRenderer.invoke("run-local-action", payload),
+  getLocalCapabilities: () => ipcRenderer.invoke("get-local-capabilities"),
   onAutoLaunchChange: (cb) => listen("auto-launch-changed", cb),
   onHotkeyVoice: (cb) => listen("hotkey-voice", cb),
   onPopoutChange: (cb) => listen("popout-changed", cb),
