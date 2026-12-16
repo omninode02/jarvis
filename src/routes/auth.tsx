@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { Orb } from "@/components/Orb/Orb";
@@ -28,7 +28,9 @@ export const Route = createFileRoute("/auth")({
   }),
   validateSearch: (search: Record<string, unknown>) => ({
     next:
-      typeof search["next"] === "string" && search["next"].startsWith("/") && !search["next"].startsWith("//")
+      typeof search["next"] === "string" &&
+      search["next"].startsWith("/") &&
+      !search["next"].startsWith("//")
         ? (search["next"] as string)
         : undefined,
   }),
@@ -38,13 +40,14 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
-  const returnTo = () => (next ? new URL(next, window.location.origin).toString() : window.location.origin);
+  const returnTo = () =>
+    next ? new URL(next, window.location.origin).toString() : `${window.location.origin}/app`;
   const goBack = () => {
     if (next) {
       window.location.href = returnTo();
       return;
     }
-    void navigate({ to: "/", replace: true });
+    void navigate({ to: "/app", replace: true });
   };
   const { signedIn, ready, authError, clearAuthError } = useAuth();
 
@@ -61,7 +64,7 @@ function AuthPage() {
         </div>
 
         <AuthCard
-          redirectUrl={typeof window !== "undefined" ? returnTo() : "/"}
+          redirectUrl={typeof window !== "undefined" ? returnTo() : "/app"}
           initialError={authError}
           onSuccess={() => {
             clearAuthError();
@@ -69,14 +72,21 @@ function AuthPage() {
           }}
           onSkip={() => {
             clearAuthError();
-            void navigate({ to: "/" });
+            void navigate({ to: "/app" });
           }}
-          skipLabel="Back to Jarvis (continue as guest)"
+          skipLabel="Launch Jarvis Console (continue as guest)"
         />
 
-        <p className="mt-1 font-mono text-[0.62rem] tracking-widest text-muted-foreground/70 uppercase">
-          Indus Forge · Cloud Sync
-        </p>
+        <div className="mt-1 flex items-center gap-3 font-mono text-[0.62rem] tracking-widest text-muted-foreground/70 uppercase">
+          <span>Indus Forge · Cloud Sync</span>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/"
+            className="underline-offset-4 transition hover:text-foreground hover:underline"
+          >
+            Landing Overview
+          </Link>
+        </div>
       </div>
     </main>
   );

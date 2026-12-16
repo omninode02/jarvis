@@ -18,7 +18,8 @@ const path = require("node:path");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
 // (all server-backed) keep working and the desktop app is never stale.
-const APP_URL = process.env.JARVIS_APP_URL || "https://jarvis-ai-os.indusforge.workers.dev";
+const APP_URL = process.env.JARVIS_APP_URL || "https://jarvis-ai-os.indusforge.workers.dev/app";
+const APP_ORIGIN = new URL(APP_URL).origin;
 
 let mainWin = null;
 let tray = null;
@@ -609,7 +610,7 @@ function createWindow() {
 
   // Open external links (ChatGPT, Gemini, Claude, etc.) in the system browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(APP_URL) || url.startsWith("http://localhost:")) return { action: "allow" };
+    if (url.startsWith(APP_ORIGIN) || url.startsWith("http://localhost:")) return { action: "allow" };
     openExternalSafe(url);
     return { action: "deny" };
   });

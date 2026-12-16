@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   Volume2,
   VolumeX,
@@ -74,7 +75,13 @@ export function Header({
         )}
         <div className="min-w-0 pl-1">
           <h1 className="truncate font-display text-sm font-semibold tracking-[0.14em] text-foreground sm:text-base">
-            {initials} <span className="text-muted-foreground font-medium">AI</span>
+            <Link
+              to="/"
+              title="Back to J.A.R.V.I.S. Overview"
+              className="inline-flex items-baseline gap-1 transition hover:text-[color:var(--neon)]"
+            >
+              {initials} <span className="font-medium text-muted-foreground">AI</span>
+            </Link>
           </h1>
         </div>
         <span className="ml-1 hidden rounded-full border border-border bg-white/[0.03] px-2.5 py-0.5 font-mono text-[0.62rem] text-muted-foreground md:inline">

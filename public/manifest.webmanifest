@@ -2,7 +2,7 @@
   "name": "J.A.R.V.I.S. AI OS",
   "short_name": "JARVIS",
   "description": "Futuristic JARVIS-style AI assistant with a live neural core, voice, and chat.",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

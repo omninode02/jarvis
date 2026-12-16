@@ -97,7 +97,7 @@ function ResetPasswordPage() {
       if (upErr) throw upErr;
       setDone(true);
       toast.success("Password updated. You're signed in.");
-      setTimeout(() => void navigate({ to: "/", replace: true }), 1600);
+      setTimeout(() => void navigate({ to: "/app", replace: true }), 1600);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Could not update password.";
       setError(
