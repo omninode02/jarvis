@@ -142,7 +142,7 @@ const SYSTEM_CAPABILITIES = [
 
 type CompanionMode = "tray" | "gestures";
 
-export function TelemetryShowcase() {
+export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () => void }) {
   const [activeTab, setActiveTab] = useState<VoiceTabId>("live-relay");
   const [companionMode, setCompanionMode] = useState<CompanionMode>("tray");
   const pwa = usePwaInstall();
@@ -419,6 +419,7 @@ export function TelemetryShowcase() {
               <a
                 href={WINDOWS_DOWNLOAD_URL}
                 download={HAS_DIRECT_INSTALLER ? "J.A.R.V.I.S.Setup.1.0.1.exe" : undefined}
+                onClick={() => onDownloadStart?.()}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-amber-300/60 bg-amber-400 px-5 py-2.5 font-mono text-xs font-semibold tracking-wider text-slate-950 uppercase transition hover:bg-amber-300"
               >
                 <Download className="size-4" aria-hidden="true" />

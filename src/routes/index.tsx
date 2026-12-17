@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ArcReactorHero } from "@/components/Landing/ArcReactorHero";
 import { TelemetryShowcase } from "@/components/Landing/TelemetryShowcase";
+import { ApiKeyGuideModal } from "@/components/Settings/ApiKeyGuideModal";
 import { useAuth } from "@/hooks/useAuth";
 import { WINDOWS_DOWNLOAD_URL } from "@/lib/download";
 
@@ -82,6 +83,11 @@ function LandingPage() {
   const navigate = useNavigate();
   const { user, signedIn, ready, authError } = useAuth();
   const [fxPaused, setFxPaused] = useState(false);
+  const [downloadGuideOpen, setDownloadGuideOpen] = useState(false);
+
+  const openPostDownloadGuide = () => {
+    setTimeout(() => setDownloadGuideOpen(true), 250);
+  };
 
   // Preserve root OAuth redirects (e.g. `/?code=...` or `/#access_token=...`)
   // by handing off to /app once `useAuth()` finishes exchanging the session.
@@ -372,6 +378,7 @@ function LandingPage() {
                 <a
                   href={WINDOWS_DOWNLOAD_URL}
                   download="J.A.R.V.I.S.Setup.1.0.1.exe"
+                  onClick={openPostDownloadGuide}
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-amber-400/50 bg-amber-400/12 px-5 py-3 font-mono text-xs font-medium tracking-[0.12em] text-amber-200 uppercase transition hover:border-amber-300 hover:bg-amber-400/20"
                 >
                   <Download className="size-4" aria-hidden="true" />
@@ -431,7 +438,7 @@ function LandingPage() {
         </section>
 
         {/* Capability Showcase, Subsystem Matrix & Windows Companion */}
-        <TelemetryShowcase />
+        <TelemetryShowcase onDownloadStart={openPostDownloadGuide} />
       </main>
 
       {/* ── Landmark Footer ────────────────────────────────────────── */}
@@ -459,6 +466,7 @@ function LandingPage() {
             <a
               href={WINDOWS_DOWNLOAD_URL}
               download="J.A.R.V.I.S.Setup.1.0.1.exe"
+              onClick={openPostDownloadGuide}
               className="font-mono text-xs tracking-wider text-amber-300 uppercase transition hover:text-amber-200"
             >
               Download
@@ -479,6 +487,17 @@ function LandingPage() {
           </nav>
         </div>
       </footer>
+
+      <ApiKeyGuideModal
+        open={downloadGuideOpen}
+        context="download"
+        onClose={() => setDownloadGuideOpen(false)}
+        onOpenSettings={() => {
+          setDownloadGuideOpen(false);
+          void navigate({ to: "/app", search: { openSettings: "providers" } });
+        }}
+        onDismissForever={() => setDownloadGuideOpen(false)}
+      />
     </div>
   );
 }

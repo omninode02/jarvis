@@ -66,6 +66,7 @@ const DEFAULT_GUIDE = PROVIDER_GUIDES[0]!;
 
 type Props = {
   open: boolean;
+  context?: "app" | "download";
   onClose: () => void;
   onOpenSettings: () => void;
   onDismissForever: () => void;
@@ -75,7 +76,13 @@ type Props = {
  * Native top-layer modal dialog prompting users to integrate an AI API key
  * and walking them step by step through key generation and insertion in Jarvis.
  */
-export function ApiKeyGuideModal({ open, onClose, onOpenSettings, onDismissForever }: Props) {
+export function ApiKeyGuideModal({
+  open,
+  context = "app",
+  onClose,
+  onOpenSettings,
+  onDismissForever,
+}: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [selectedId, setSelectedId] = useState<string>("gemini");
 
@@ -140,12 +147,25 @@ export function ApiKeyGuideModal({ open, onClose, onOpenSettings, onDismissForev
                 id="api-key-guide-title"
                 className="font-display text-base font-semibold tracking-tight text-foreground sm:text-lg"
               >
-                Integrate Your AI API Key in Settings
+                {context === "download"
+                  ? "J.A.R.V.I.S. Download Started — Set Up Your API Key"
+                  : "Integrate Your AI API Key in Settings"}
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Please integrate an API key in{" "}
-                <strong className="text-foreground">Settings -&gt; AI &amp; Keys</strong> for
-                reliable, uninterrupted access to J.A.R.V.I.S. AI.
+                {context === "download" ? (
+                  <>
+                    While your installer downloads, follow these steps to generate a free API key
+                    and paste it in{" "}
+                    <strong className="text-foreground">Settings -&gt; AI &amp; Keys</strong> once
+                    you launch J.A.R.V.I.S.
+                  </>
+                ) : (
+                  <>
+                    Please integrate an API key in{" "}
+                    <strong className="text-foreground">Settings -&gt; AI &amp; Keys</strong> for
+                    reliable, uninterrupted access to J.A.R.V.I.S. AI.
+                  </>
+                )}
               </p>
             </div>
           </div>

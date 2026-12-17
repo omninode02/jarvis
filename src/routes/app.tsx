@@ -150,6 +150,10 @@ export const Route = createFileRoute("/app")({
     ],
     links: [{ rel: "canonical", href: "https://jarvizz-ai.vercel.app/app" }],
   }),
+  validateSearch: (search: Record<string, unknown>): { openSettings?: string } =>
+    typeof search["openSettings"] === "string"
+      ? { openSettings: search["openSettings"] }
+      : {},
   component: Index,
 });
 
@@ -200,6 +204,7 @@ function nextSentence(text: string, from: number) {
 }
 
 function Index() {
+  const { openSettings: initialSettingsTab } = Route.useSearch();
   const { user, signedIn, ready, authError, clearAuthError } = useAuth();
   const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
   const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
@@ -1036,7 +1041,15 @@ function Index() {
   );
 
   useEffect(() => {
+    if (initialSettingsTab === "providers") {
+      setSettingsTab("providers");
+      setSettingsOpen(true);
+    }
+  }, [initialSettingsTab]);
+
+  useEffect(() => {
     if (!loaded || !ready || booting || isPopupWindow || desktopPopout) return;
+    if (initialSettingsTab === "providers") return;
     if (apiKeyGuideCheckedRef.current) return;
     apiKeyGuideCheckedRef.current = true;
     if (hasPersonalApiKey) return;
@@ -1047,7 +1060,7 @@ function Index() {
     }
     const timer = setTimeout(() => setApiKeyGuideOpen(true), 450);
     return () => clearTimeout(timer);
-  }, [booting, desktopPopout, hasPersonalApiKey, isPopupWindow, loaded, ready]);
+  }, [booting, desktopPopout, hasPersonalApiKey, initialSettingsTab, isPopupWindow, loaded, ready]);
 
   // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
   const wake = useWakeWord({
