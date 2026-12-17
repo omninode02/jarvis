@@ -24,6 +24,7 @@ import {
   ChevronUp,
   Globe,
   Sparkles,
+  Radio,
 } from "lucide-react";
 import { HistoryBrowser } from "./HistoryBrowser";
 import { MarkdownContent, type CVerifyInfo } from "./MarkdownContent";
@@ -51,6 +52,7 @@ type Props = {
   setInput: (v: string) => void;
   onSend: () => void;
   onMic: () => void;
+  onOpenLive?: () => void;
   pushToTalk?: boolean;
   onMicDown?: () => void;
   onMicUp?: () => void;
@@ -218,6 +220,7 @@ export function ChatPanel({
   setInput,
   onSend,
   onMic,
+  onOpenLive,
   pushToTalk = false,
   onMicDown,
   onMicUp,
@@ -761,6 +764,19 @@ export function ChatPanel({
                 >
                   {listening ? <Mic className="size-3.5" /> : <MicOff className="size-3.5" />}
                 </button>
+
+                {onOpenLive && (
+                  <button
+                    type="button"
+                    onClick={onOpenLive}
+                    title="Jarvis Live — Gemini-style floating voice orb"
+                    aria-label="Open Jarvis Live"
+                    className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[0.7rem] font-medium text-muted-foreground transition hover:bg-white/[0.07] hover:text-[color:var(--neon)]"
+                  >
+                    <Radio className="size-3.5 text-[color:var(--neon)]" />
+                    <span>Live</span>
+                  </button>
+                )}
 
                 {onAttach && (
                   <>

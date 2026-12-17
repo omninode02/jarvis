@@ -31,6 +31,8 @@ export const Route = createFileRoute("/api/transcribe")({
         const groqKey = String(form.get("groqKey") || "").trim() || process.env["GROQ_API_KEY"];
         const openaiKey =
           String(form.get("openaiKey") || "").trim() || process.env["OPENAI_API_KEY"];
+        const geminiKey =
+          String(form.get("geminiKey") || "").trim() || process.env["GEMINI_API_KEY"];
 
         const target = groqKey
           ? {
@@ -48,11 +50,68 @@ export const Route = createFileRoute("/api/transcribe")({
               }
             : null;
 
+        if (!target && geminiKey) {
+          const bytes = new Uint8Array(await audio.arrayBuffer());
+          let binary = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          }
+          const base64 = btoa(binary);
+          const cleanMime = (audio.type || "audio/webm").split(";")[0]?.trim() || "audio/webm";
+
+          let gemRes: Response;
+          try {
+            gemRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  contents: [
+                    {
+                      parts: [
+                        {
+                          text: `Transcribe the spoken audio verbatim (language hint: ${language}). Output only the spoken words with no extra commentary.`,
+                        },
+                        { inlineData: { mimeType: cleanMime, data: base64 } },
+                      ],
+                    },
+                  ],
+                }),
+                signal: AbortSignal.timeout(25_000),
+              },
+            );
+          } catch {
+            return Response.json(
+              { error: "Could not reach Gemini transcription service." },
+              { status: 502 },
+            );
+          }
+
+          if (!gemRes.ok) {
+            const detail = await gemRes.text().catch(() => "");
+            return Response.json(
+              {
+                error: `Gemini transcription failed [${gemRes.status}]${
+                  detail ? `: ${detail.slice(0, 180)}` : ""
+                }`,
+              },
+              { status: gemRes.status },
+            );
+          }
+
+          const gemData = (await gemRes.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const text = (gemData.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
+          return Response.json({ text, provider: "Gemini" });
+        }
+
         if (!target) {
           return Response.json(
             {
               error:
-                "Desktop mic transcription requires a Groq or OpenAI API key in Settings -> AI & Keys.",
+                "Mic transcription needs a Gemini, Groq, or OpenAI API key in Settings -> AI & Keys.",
             },
             { status: 503 },
           );

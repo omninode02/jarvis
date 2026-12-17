@@ -1298,7 +1298,12 @@ function Index() {
       style={{ animation: "rise-in 1.1s ease-out both" }}
     >
       {booting && !isPopupWindow && !desktopPopout && <BootScreen onDone={onBootDone} />}
-      <LiveMode open={liveOpen} onClose={() => setLiveOpen(false)} hue={settings.orbHue} />
+      <LiveMode
+        open={liveOpen}
+        onOpen={() => setLiveOpen(true)}
+        onClose={() => setLiveOpen(false)}
+        hue={settings.orbHue}
+      />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
       {(desktopPopout || isPopupWindow) && (
@@ -1565,6 +1570,7 @@ function Index() {
               setInput={setInput}
               onSend={() => void submit(input, pendingImage?.dataUrl)}
               onMic={toggleMic}
+              onOpenLive={() => setLiveOpen(true)}
               pushToTalk={settings.micMode === "push"}
               onMicDown={startPush}
               onMicUp={endPush}

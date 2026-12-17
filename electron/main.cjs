@@ -406,6 +406,26 @@ function openExternalSafe(url) {
   }
 }
 
+function enterLiveOrb(focusWin = false) {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (!popoutMode) {
+    savedBounds = mainWin.getBounds();
+  }
+  const { workArea } = screen.getPrimaryDisplay();
+  popoutMode = true;
+  mainWin.setMinimumSize(180, 210);
+  mainWin.setBounds({
+    width: 210,
+    height: 240,
+    x: workArea.x + workArea.width - 230,
+    y: workArea.y + workArea.height - 260,
+  });
+  mainWin.setAlwaysOnTop(true, "screen-saver");
+  mainWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mainWin.show();
+  if (focusWin) mainWin.focus();
+}
+
 function enterPopout(focusWin = true) {
   if (!mainWin || mainWin.isDestroyed()) return;
   if (!popoutMode) {
@@ -629,7 +649,7 @@ function createWindow() {
 }
 
 ipcMain.on("live-mini", (_e, on) => {
-  if (on) enterPopout(false);
+  if (on) enterLiveOrb(false);
   else exitPopout();
 });
 ipcMain.on("popout-mode", (_e, on) => {

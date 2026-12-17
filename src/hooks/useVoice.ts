@@ -534,6 +534,7 @@ export function useVoice({
       form.append("lang", lang);
       if (apiKeysRef.current?.["groq"]) form.append("groqKey", apiKeysRef.current["groq"]);
       if (apiKeysRef.current?.["openai"]) form.append("openaiKey", apiKeysRef.current["openai"]);
+      if (apiKeysRef.current?.["gemini"]) form.append("geminiKey", apiKeysRef.current["gemini"]);
 
       void fetch("/api/transcribe", { method: "POST", body: form })
         .then(async (res) => {
@@ -541,7 +542,7 @@ export function useVoice({
           if (!res.ok) {
             cbRef.current.onError?.(
               data.error ||
-                "Voice transcription failed. Check your Groq or OpenAI key in Settings -> AI & Keys.",
+                "Voice transcription failed. Add a Gemini, Groq, or OpenAI key in Settings -> AI & Keys.",
             );
             cbRef.current.onInterim?.("");
             return;
