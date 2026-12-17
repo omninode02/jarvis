@@ -197,9 +197,9 @@ export function useSettings() {
     document.documentElement.style.setProperty("--accent-hue", String(settings.orbHue));
   }, [settings, loaded]);
 
-  const applyAll = useCallback((partial: Partial<AssistantSettings>) => {
+  const applyAll = useCallback((partial: Partial<AssistantSettings>, markDirty = true) => {
     setSettings((s) => ({ ...s, ...partial }));
-    setDirty(true);
+    if (markDirty) setDirty(true);
   }, []);
 
   const update = useCallback(
@@ -211,7 +211,11 @@ export function useSettings() {
   );
 
   const save = useCallback(() => {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(settings));
+    } catch {
+      /* ignore storage errors */
+    }
     setDirty(false);
   }, [settings]);
 

@@ -84,7 +84,6 @@ type Props = {
   onChangePersonaPreset?: (presetId: string) => void;
 };
 
-
 const SIZE_KEY = "rakz.assistant.chatSize.v2";
 const DEFAULT_SIZE = { w: 460, h: 680 };
 const LIMITS = { minW: 340, maxW: 1800, minH: 260, maxH: 1000 };
@@ -258,10 +257,15 @@ export function ChatPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyMessage = useCallback((m: Message) => {
-    void navigator.clipboard.writeText(m.content).then(() => {
-      setCopiedId(m.id);
-      setTimeout(() => setCopiedId((id) => (id === m.id ? null : id)), 1500);
-    });
+    void navigator.clipboard
+      .writeText(m.content)
+      .then(() => {
+        setCopiedId(m.id);
+        setTimeout(() => setCopiedId((id) => (id === m.id ? null : id)), 1500);
+      })
+      .catch(() => {
+        /* ignore clipboard rejection */
+      });
   }, []);
 
   // Measure the column the panel lives in so the panel fills available space
@@ -473,7 +477,12 @@ export function ChatPanel({
         className="panel @container flex flex-col overflow-hidden"
         style={
           size
-            ? { width: appliedW, maxWidth: "100%", height: size.h, minHeight: Math.min(size.h, LIMITS.minH) }
+            ? {
+                width: appliedW,
+                maxWidth: "100%",
+                height: size.h,
+                minHeight: Math.min(size.h, LIMITS.minH),
+              }
             : { width: "100%", height: "100%", minHeight: LIMITS.minH }
         }
       >
@@ -705,7 +714,9 @@ export function ChatPanel({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onPaste={(e) => {
-                  const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith("image/"));
+                  const file = Array.from(e.clipboardData.files).find((f) =>
+                    f.type.startsWith("image/"),
+                  );
                   if (file && onAttach) {
                     e.preventDefault();
                     onAttach(file);
@@ -780,7 +791,9 @@ export function ChatPanel({
                   <button
                     type="button"
                     onClick={onToggleWebSearch}
-                    title={webSearch ? "Live web search grounding: ON" : "Live web search grounding: OFF"}
+                    title={
+                      webSearch ? "Live web search grounding: ON" : "Live web search grounding: OFF"
+                    }
                     aria-label="Toggle live web search grounding"
                     aria-pressed={webSearch}
                     className={`flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[0.7rem] font-medium transition ${
@@ -805,7 +818,11 @@ export function ChatPanel({
                     className="cursor-pointer bg-transparent font-medium text-foreground outline-none"
                   >
                     {PERSONA_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-popover text-popover-foreground">
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        className="bg-popover text-popover-foreground"
+                      >
                         {p.short}
                       </option>
                     ))}

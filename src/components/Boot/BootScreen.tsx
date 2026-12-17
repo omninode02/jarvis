@@ -9,8 +9,12 @@ function useVoiceReadiness() {
 
   useEffect(() => {
     let alive = true;
-    const w = window as any;
-    const srSupported = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+    const w = window as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown };
+    const srSupported = Boolean(
+      w.SpeechRecognition ||
+      w.webkitSpeechRecognition ||
+      (Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== "undefined"),
+    );
 
     const syncMic = (state: PermissionState) => {
       if (!alive) return;
@@ -129,7 +133,11 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
         </p>
         <ul className="mt-8 space-y-1.5 text-left font-mono text-xs">
           {LINES.slice(0, step).map((l) => (
-            <li key={l} className="text-[color:var(--neon)]" style={{ animation: "flicker-in 460ms ease-out" }}>
+            <li
+              key={l}
+              className="text-[color:var(--neon)]"
+              style={{ animation: "flicker-in 460ms ease-out" }}
+            >
               &gt; {l}
             </li>
           ))}
@@ -140,7 +148,12 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
           </span>
           <ReadinessChip
             state={mic}
-            labels={{ checking: "CHECKING…", ready: "READY", standby: "STANDBY", blocked: "BLOCKED" }}
+            labels={{
+              checking: "CHECKING…",
+              ready: "READY",
+              standby: "STANDBY",
+              blocked: "BLOCKED",
+            }}
           />
         </div>
         <div className="mt-2 flex items-center justify-between rounded-lg border border-border/60 bg-background/40 px-3 py-2 font-mono text-xs">

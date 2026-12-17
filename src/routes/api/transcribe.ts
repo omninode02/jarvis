@@ -59,16 +59,34 @@ export const Route = createFileRoute("/api/transcribe")({
         }
 
         const upstreamForm = new FormData();
-        const ext = audio.type.includes("mp4") ? "m4a" : "webm";
+        const mime = audio.type.toLowerCase();
+        const ext = mime.includes("mp4")
+          ? "m4a"
+          : mime.includes("wav")
+            ? "wav"
+            : mime.includes("ogg")
+              ? "ogg"
+              : mime.includes("mpeg") || mime.includes("mp3")
+                ? "mp3"
+                : "webm";
         upstreamForm.append("file", audio, `voice.${ext}`);
         upstreamForm.append("model", target.model);
         if (language) upstreamForm.append("language", language);
 
-        const upstream = await fetch(target.url, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${target.key}` },
-          body: upstreamForm,
-        });
+        let upstream: Response;
+        try {
+          upstream = await fetch(target.url, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${target.key}` },
+            body: upstreamForm,
+            signal: AbortSignal.timeout(25_000),
+          });
+        } catch {
+          return Response.json(
+            { error: `Could not reach ${target.provider} transcription service.` },
+            { status: 502 },
+          );
+        }
 
         if (!upstream.ok) {
           const detail = await upstream.text().catch(() => "");

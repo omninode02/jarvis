@@ -27,20 +27,29 @@ export const Route = createFileRoute("/api/public/tts")({
           return Response.json({ error: "Voice service is not configured" }, { status: 500 });
         }
 
-        const upstream = await fetch(GATEWAY_URL, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "openai/gpt-4o-mini-tts",
-            input,
-            voice: "alloy",
-            stream_format: "sse",
-            response_format: "pcm",
-          }),
-        });
+        let upstream: Response;
+        try {
+          upstream = await fetch(GATEWAY_URL, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: "openai/gpt-4o-mini-tts",
+              input,
+              voice: "alloy",
+              stream_format: "sse",
+              response_format: "pcm",
+            }),
+            signal: AbortSignal.timeout(25_000),
+          });
+        } catch {
+          return Response.json(
+            { error: "Voice service is unreachable right now." },
+            { status: 502 },
+          );
+        }
 
         if (!upstream.ok) {
           const detail = await upstream.text().catch(() => "");

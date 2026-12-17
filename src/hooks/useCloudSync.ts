@@ -17,7 +17,7 @@ type Args = {
   user: User | null;
   localReady: boolean;
   settings: AssistantSettings;
-  applySettings: (partial: Partial<AssistantSettings>) => void;
+  applySettings: (partial: Partial<AssistantSettings>, markDirty?: boolean) => void;
   messages: Message[];
   setMessages: (list: Message[]) => void;
   reminders: Reminder[];
@@ -40,6 +40,7 @@ export function useCloudSync({
   const [hydrated, setHydrated] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const hydratedFor = useRef<string | null>(null);
+  const skipSettingsPushRef = useRef(false);
 
   const remindersRef = useRef(reminders);
   remindersRef.current = reminders;
@@ -67,7 +68,10 @@ export function useCloudSync({
       ]);
       if (cancelled) return;
       setConversationId(convo);
-      if (cloudSettings) applySettings(cloudSettings);
+      if (cloudSettings) {
+        skipSettingsPushRef.current = true;
+        applySettings(cloudSettings, false);
+      }
       if (cloudMessages.length > 0) setMessages(cloudMessages);
       if (cloudReminders.length > 0) {
         const byId = new Map<string, Reminder>();
@@ -86,6 +90,10 @@ export function useCloudSync({
   // Push settings.
   useEffect(() => {
     if (!user || !hydrated) return;
+    if (skipSettingsPushRef.current) {
+      skipSettingsPushRef.current = false;
+      return;
+    }
     const id = setTimeout(() => void saveSettings(user.id, settings), DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [user, hydrated, settings]);

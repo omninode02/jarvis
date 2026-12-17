@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Fact = { id: string; text: string; at: number; source: "auto" | "manual" };
 
@@ -16,7 +16,10 @@ const LEARN_PATTERNS: RegExp[] = [
 ];
 
 function normalize(s: string) {
-  return s.trim().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  return s
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "");
 }
 
 export function useMemory() {
@@ -33,21 +36,26 @@ export function useMemory() {
     setLoaded(true);
   }, []);
 
+  const factsRef = useRef(facts);
+  factsRef.current = facts;
+
   useEffect(() => {
     if (!loaded) return;
-    localStorage.setItem(KEY, JSON.stringify(facts.slice(-MAX_FACTS)));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(facts.slice(-MAX_FACTS)));
+    } catch {
+      /* ignore storage errors */
+    }
   }, [facts, loaded]);
 
   const addFact = useCallback((text: string, source: Fact["source"] = "manual") => {
     const clean = normalize(text);
     if (clean.length < 3) return false;
-    let added = false;
-    setFacts((list) => {
-      if (list.some((f) => f.text.toLowerCase() === clean.toLowerCase())) return list;
-      added = true;
-      return [...list, { id: crypto.randomUUID(), text: clean, at: Date.now(), source }].slice(-MAX_FACTS);
-    });
-    return added;
+    if (factsRef.current.some((f) => f.text.toLowerCase() === clean.toLowerCase())) return false;
+    const nextItem: Fact = { id: crypto.randomUUID(), text: clean, at: Date.now(), source };
+    factsRef.current = [...factsRef.current, nextItem].slice(-MAX_FACTS);
+    setFacts(factsRef.current);
+    return true;
   }, []);
 
   const removeFact = useCallback((id: string) => setFacts((l) => l.filter((f) => f.id !== id)), []);
@@ -62,7 +70,11 @@ export function useMemory() {
         const captured = match?.[1] && normalize(match[1]);
         if (!captured) continue;
         const isName = /^(?:my name is|call me)/i.test(line);
-        const fact = isName ? `The operator's name is ${captured}` : /^my/i.test(line) ? line : captured;
+        const fact = isName
+          ? `The operator's name is ${captured}`
+          : /^my/i.test(line)
+            ? line
+            : captured;
         if (addFact(fact, "auto")) return fact;
         return null;
       }

@@ -24,11 +24,22 @@ function highlightCode(code: string): ReactNode[] {
     }
     const tok = match[0];
     let cls = "text-sky-300";
-    if (tok.startsWith("#include") || tok.startsWith("#define") || tok.startsWith("#if") || tok.startsWith("#endif") || tok.startsWith("#pragma")) {
+    if (
+      tok.startsWith("#include") ||
+      tok.startsWith("#define") ||
+      tok.startsWith("#if") ||
+      tok.startsWith("#endif") ||
+      tok.startsWith("#pragma")
+    ) {
       cls = "text-pink-300";
     } else if (tok.startsWith("//") || tok.startsWith("/*") || tok.startsWith("#")) {
       cls = "text-zinc-500 italic";
-    } else if (tok.startsWith('"') || tok.startsWith("'") || tok.startsWith("`") || (tok.startsWith("<") && tok.endsWith(".h>"))) {
+    } else if (
+      tok.startsWith('"') ||
+      tok.startsWith("'") ||
+      tok.startsWith("`") ||
+      (tok.startsWith("<") && tok.endsWith(".h>"))
+    ) {
       cls = "text-emerald-300";
     } else if (/^(?:0x|\d)/.test(tok)) {
       cls = "text-amber-300";
@@ -66,15 +77,22 @@ function CodeBlock({
 }) {
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [manualResult, setManualResult] = useState<(CVerifyInfo & { available?: boolean }) | null>(null);
+  const [manualResult, setManualResult] = useState<(CVerifyInfo & { available?: boolean }) | null>(
+    null,
+  );
   const isC = /^(c|c11|c99)$/i.test(lang.trim());
   const status = manualResult ?? (isC ? serverVerified : undefined);
 
   const copy = () => {
-    void navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    });
+    void navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+      })
+      .catch(() => {
+        /* ignore clipboard rejection */
+      });
   };
 
   const verifyC = async () => {
@@ -137,7 +155,11 @@ function CodeBlock({
               aria-label="Verify C syntax with GCC"
               className="flex items-center gap-1 rounded-md border border-white/10 px-1.5 py-0.5 text-[0.65rem] text-foreground/85 transition hover:border-white/25 hover:bg-white/[0.08] disabled:opacity-50"
             >
-              {checking ? <Loader2 className="size-3 animate-spin" /> : <ShieldCheck className="size-3" />}
+              {checking ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <ShieldCheck className="size-3" />
+              )}
               {checking ? "Checking..." : "Verify C"}
             </button>
           )}
@@ -147,7 +169,11 @@ function CodeBlock({
             aria-label="Copy code"
             className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.65rem] text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
           >
-            {copied ? <Check className="size-3 text-[color:var(--success)]" /> : <Copy className="size-3" />}
+            {copied ? (
+              <Check className="size-3 text-[color:var(--success)]" />
+            ) : (
+              <Copy className="size-3" />
+            )}
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
@@ -287,7 +313,10 @@ function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
         i++;
       }
       nodes.push(
-        <div key={`${keyPrefix}-tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-white/10 bg-black/30">
+        <div
+          key={`${keyPrefix}-tbl-${i}`}
+          className="my-2 overflow-x-auto rounded-xl border border-white/10 bg-black/30"
+        >
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-white/10 bg-white/[0.04]">
@@ -368,7 +397,10 @@ function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
         i++;
       }
       nodes.push(
-        <ul key={`${keyPrefix}-ul-${i}`} className="my-1.5 list-disc space-y-1 pl-4 marker:text-[color:var(--neon)]">
+        <ul
+          key={`${keyPrefix}-ul-${i}`}
+          className="my-1.5 list-disc space-y-1 pl-4 marker:text-[color:var(--neon)]"
+        >
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
           ))}
@@ -385,7 +417,10 @@ function renderTextSegment(segment: string, keyPrefix: string): ReactNode[] {
         i++;
       }
       nodes.push(
-        <ol key={`${keyPrefix}-ol-${i}`} className="my-1.5 list-decimal space-y-1 pl-5 marker:text-muted-foreground">
+        <ol
+          key={`${keyPrefix}-ol-${i}`}
+          className="my-1.5 list-decimal space-y-1 pl-5 marker:text-muted-foreground"
+        >
           {items.map((item, idx) => (
             <li key={idx}>{renderInline(item)}</li>
           ))}

@@ -313,12 +313,13 @@ export function useVoice({
   }, []);
 
   const utterFor = useCallback(
-    (text: string) => {
+    (text: string, overrideVoiceURI?: string) => {
       const clean = text.replace(/[•*_#`]/g, " ").slice(0, 600);
       rememberSpoken(clean);
       const utter = new SpeechSynthesisUtterance(clean);
       const voices = window.speechSynthesis.getVoices();
-      const chosen = voices.find((v) => v.voiceURI === voiceURI);
+      const targetURI = overrideVoiceURI ?? voiceURI;
+      const chosen = voices.find((v) => v.voiceURI === targetURI);
       if (chosen) utter.voice = chosen;
       utter.lang = chosen?.lang ?? lang;
       utter.rate = 1.02;
@@ -335,12 +336,12 @@ export function useVoice({
   );
 
   const speak = useCallback(
-    (text: string) => {
+    (text: string, overrideVoiceURI?: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       if (!text.trim()) return;
       pauseRecognitionForSpeech();
       window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterFor(text));
+      window.speechSynthesis.speak(utterFor(text, overrideVoiceURI));
     },
     [pauseRecognitionForSpeech, utterFor],
   );

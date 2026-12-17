@@ -152,9 +152,18 @@ export const Route = createFileRoute("/api/chat")({
         const blocked = await guardApiRequest(request, { scope: "chat-post" });
         if (blocked) return blocked;
 
-        const body = (await request.json()) as Body;
+        let body: Body;
+        try {
+          const parsed = (await request.json()) as unknown;
+          if (!parsed || typeof parsed !== "object") {
+            return Response.json({ error: "Invalid request body." }, { status: 400 });
+          }
+          body = parsed as Body;
+        } catch {
+          return Response.json({ error: "Invalid JSON payload." }, { status: 400 });
+        }
         if (!Array.isArray(body.messages) || body.messages.length === 0) {
-          return new Response(JSON.stringify({ error: "Messages are required." }), { status: 400 });
+          return Response.json({ error: "Messages are required." }, { status: 400 });
         }
 
         const lastUserText =
@@ -290,7 +299,7 @@ export const Route = createFileRoute("/api/chat")({
             ? `Provider error — ${providerErrors.join(" | ")}. Add a backup key in Settings → AI & Keys or retry shortly.`
             : `All AI providers are unavailable right now (tried: ${configured.join(", ")}). Please retry shortly.`
           : "No AI provider key is configured. Open Settings -> AI to add an LLM API key.";
-        return new Response(JSON.stringify({ error: message }), { status: 503 });
+        return Response.json({ error: message }, { status: 503 });
       },
 
       /** Provider inventory for the in-app Settings page. */
@@ -320,10 +329,12 @@ export const Route = createFileRoute("/api/chat")({
           model?: string;
         };
         const { PROVIDER_IDS, testProviderKey } = await import("@/lib/fallback-model.server");
-        if (!payload.provider || !PROVIDER_IDS.includes(payload.provider as any)) {
+        const isProviderId = (value: string): value is (typeof PROVIDER_IDS)[number] =>
+          (PROVIDER_IDS as readonly string[]).includes(value);
+        if (!payload.provider || !isProviderId(payload.provider)) {
           return Response.json({ ok: false, message: "Unknown provider" }, { status: 400 });
         }
-        const res = await testProviderKey(payload.provider as any, payload.apiKey, payload.model);
+        const res = await testProviderKey(payload.provider, payload.apiKey, payload.model);
         return Response.json(res, { headers: { "Cache-Control": "no-store" } });
       },
     },

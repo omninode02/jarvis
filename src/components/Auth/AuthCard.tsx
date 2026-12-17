@@ -31,6 +31,15 @@ function friendlyAuthError(raw: string, mode: Mode): string {
   if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
     return "Redirect URL isn't authorized for OAuth on this domain yet. Sign in with Email + Password or Magic link below.";
   }
+  if (msg.includes("otp_expired") || msg.includes("link is invalid or has expired")) {
+    return "That sign-in link has expired or was already used. Request a fresh link below.";
+  }
+  if (msg.includes("access_denied")) {
+    return "Sign-in was cancelled. Try again or use Email + Password below.";
+  }
+  if (msg.includes("signup_disabled") || msg.includes("signups not allowed")) {
+    return "New sign-ups are currently restricted for this method. Try Email + Password.";
+  }
   if (msg.includes("signups not allowed for otp") || msg.includes("otp_disabled")) {
     return "No account found for that email with Magic link. Switch to the Create tab first, or use Email + Password.";
   }

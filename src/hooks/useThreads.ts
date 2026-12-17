@@ -127,7 +127,9 @@ export function useThreads() {
           if (t.id !== targetId) return t;
           const nextMsgs = typeof updater === "function" ? updater(t.messages) : updater;
           const nextTitle =
-            t.title === "New Chat" && nextMsgs.length > 0 ? deriveTitle(nextMsgs, t.title) : t.title;
+            t.title === "New Chat" && nextMsgs.length > 0
+              ? deriveTitle(nextMsgs, t.title)
+              : t.title;
           return {
             ...t,
             title: nextTitle,
@@ -184,7 +186,11 @@ export function useThreads() {
     const fresh = makeThread();
     setThreads([fresh]);
     setActiveId(fresh.id);
-    localStorage.removeItem(LEGACY_HISTORY_KEY);
+    try {
+      localStorage.removeItem(LEGACY_HISTORY_KEY);
+    } catch {
+      /* ignore storage errors */
+    }
   }, []);
 
   const exportThread = useCallback(

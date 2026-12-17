@@ -324,7 +324,7 @@ function Index() {
         ...m,
         { id: crypto.randomUUID(), role, content, at: Date.now(), ...(image ? { image } : {}) },
       ]),
-    [],
+    [setMessages],
   );
 
   const reminders = useReminders((r) => {
@@ -1093,12 +1093,17 @@ function Index() {
   const speakRef = useRef(voice.speak);
   speakRef.current = voice.speak;
 
-  // Sync Electron global shortcut, close-to-popout, auto-launch, gesture camera, and desktop IPC listeners.
+  // Sync Electron global voice shortcut only when shortcut itself changes.
+  useEffect(() => {
+    const bridge = getDesktopBridge();
+    bridge?.setVoiceShortcut?.(settings.voiceShortcut);
+  }, [settings.voiceShortcut]);
+
+  // Sync Electron close-to-popout, auto-launch, gesture camera, and desktop IPC listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
     setIsDesktopApp(Boolean(bridge.isDesktop));
-    bridge.setVoiceShortcut?.(settings.voiceShortcut);
     bridge.setPopoutOnExit?.(settings.popoutOnExit);
     bridge.setAutoLaunch?.(settings.launchOnBoot);
     bridge.setGestureSpeech?.(settings.gestureSpeech);
@@ -1130,13 +1135,7 @@ function Index() {
       unsubGestureEvent?.();
       unsubGestureSpeak?.();
     };
-  }, [
-    settings.voiceShortcut,
-    settings.popoutOnExit,
-    settings.launchOnBoot,
-    settings.gestureSpeech,
-    setNow,
-  ]);
+  }, [settings.popoutOnExit, settings.launchOnBoot, settings.gestureSpeech, setNow]);
 
   const toggleGestureVision = useCallback(async () => {
     const bridge = getDesktopBridge();
@@ -1250,7 +1249,7 @@ function Index() {
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (settings.micMode !== "push") return;
-      if (document.activeElement?.tagName === "INPUT") return;
+      if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "")) return;
       if (e.code === "Space") endPush();
     };
     window.addEventListener("keydown", onKey);
@@ -1298,7 +1297,7 @@ function Index() {
       // settled when the veil cross-fades out — no second pop-in.
       style={{ animation: "rise-in 1.1s ease-out both" }}
     >
-      {booting && <BootScreen onDone={onBootDone} />}
+      {booting && !isPopupWindow && !desktopPopout && <BootScreen onDone={onBootDone} />}
       <LiveMode open={liveOpen} onClose={() => setLiveOpen(false)} hue={settings.orbHue} />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
@@ -1723,12 +1722,8 @@ function Index() {
           toast.success("Session removed from conversation memory.");
         }}
         onPreview={(uri) => {
-          const prev = settings.voiceURI;
           update("voiceURI", uri);
-          setTimeout(() => {
-            voice.speak("Voice module online. Standing by for your command.");
-            void prev;
-          }, 60);
+          voice.speak("Voice module online. Standing by for your command.", uri);
         }}
       />
     </div>

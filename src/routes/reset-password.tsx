@@ -53,25 +53,29 @@ function ResetPasswordPage() {
   useEffect(() => {
     let active = true;
 
-    // The recovery link lands here with #type=recovery; supabase-js consumes it
-    // and signs the user in with a short-lived recovery session.
-    const fromHash = () =>
-      typeof window !== "undefined" && window.location.hash.includes("type=recovery");
+    // Capture recovery indicators synchronously before supabase-js consumes/clears URL params.
+    const wasRecoveryCallback =
+      typeof window !== "undefined" &&
+      (window.location.hash.includes("type=recovery") ||
+        window.location.search.includes("type=recovery") ||
+        window.location.search.includes("code="));
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
-      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && fromHash())) {
+      if (event === "PASSWORD_RECOVERY") {
         setStatus("ready");
-      } else if (event === "INITIAL_SESSION") {
-        setStatus(session && fromHash() ? "ready" : "expired");
+      } else if (
+        (event === "SIGNED_IN" || event === "INITIAL_SESSION") &&
+        session &&
+        wasRecoveryCallback
+      ) {
+        setStatus("ready");
       }
     });
 
-    // The hash may already be consumed by the time this effect runs, so also
-    // trust a live session that arrived through a recovery link.
     void supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      if (data.session && (fromHash() || window.location.search.includes("recovery"))) {
+      if (data.session && wasRecoveryCallback) {
         setStatus("ready");
       } else {
         setStatus((s) => (s === "checking" ? "expired" : s));

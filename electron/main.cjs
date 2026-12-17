@@ -133,8 +133,7 @@ async function requestCameraPermission(forceAsk = false) {
     return true;
   }
 
-  const parent = mainWin && !mainWin.isDestroyed() ? mainWin : undefined;
-  const result = await dialog.showMessageBox(parent, {
+  const dialogOpts = {
     type: "question",
     title: "Camera Permission — J.A.R.V.I.S.",
     message: "Allow J.A.R.V.I.S. to access your camera for hand-gesture control?",
@@ -146,7 +145,11 @@ async function requestCameraPermission(forceAsk = false) {
     noLink: true,
     checkboxLabel: "Remember my choice",
     checkboxChecked: true,
-  });
+  };
+  const result =
+    mainWin && !mainWin.isDestroyed()
+      ? await dialog.showMessageBox(mainWin, dialogOpts)
+      : await dialog.showMessageBox(dialogOpts);
 
   const allowed = result.response === 0;
   if (result.checkboxChecked) {
@@ -614,6 +617,12 @@ function createWindow() {
     if (url.startsWith(APP_ORIGIN) || url.startsWith("http://localhost:")) return { action: "allow" };
     openExternalSafe(url);
     return { action: "deny" };
+  });
+
+  win.webContents.on("did-fail-load", (_e, errorCode, errorDesc, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    const html = `<!doctype html><html><body style="margin:0;background:#05060f;color:#e5e7eb;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;text-align:center;padding:24px"><div><h2 style="margin:0 0 8px;font-size:18px;letter-spacing:.08em">J.A.R.V.I.S. OFFLINE</h2><p style="margin:0 0 18px;color:#9ca3af;font-size:13px">Could not reach ${String(validatedURL)} (${String(errorDesc)}).</p><button onclick="location.href='${APP_URL}'" style="background:#38bdf8;color:#05060f;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer">Retry Connection</button></div></body></html>`;
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
 
   win.loadURL(APP_URL);
