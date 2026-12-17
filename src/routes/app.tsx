@@ -1280,12 +1280,12 @@ function Index() {
 
   const subtitle = "NEURAL CORE ONLINE";
 
-  // Keep the dark canvas painted while settings or auth session hydrate / redirect.
-  if (!loaded || !ready || !signedIn) {
+  // Keep the dark canvas painted only while local settings or auth state hydrate.
+  if (!loaded || !ready) {
     return (
       <div className="grid min-h-screen place-items-center bg-[oklch(0.115_0.004_260)] px-4">
         <p className="font-mono text-xs tracking-[0.2em] text-muted-foreground uppercase">
-          {!ready || !loaded ? "Verifying operator session…" : "Redirecting to sign in…"}
+          Initializing J.A.R.V.I.S. console…
         </p>
       </div>
     );
