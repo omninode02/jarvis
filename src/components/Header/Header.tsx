@@ -1,48 +1,24 @@
 import { Link } from "@tanstack/react-router";
-import {
-  Volume2,
-  VolumeX,
-  Settings,
-  LogIn,
-  LogOut,
-  Radio,
-  PanelLeft,
-  PictureInPicture2,
-  Hand,
-} from "lucide-react";
+import { Settings, LogIn, LogOut, PanelLeft } from "lucide-react";
 
 type Props = {
   assistantName: string;
-  voiceOn: boolean;
-  onToggleVoice: () => void;
   onOpenSettings?: () => void;
   onOpenLeftDrawer?: () => void;
   signedIn: boolean;
   accountLabel?: string | undefined;
   onSignIn: () => void;
   onSignOut: () => void;
-  onLive?: () => void;
-  onPopout?: () => void;
-  popoutActive?: boolean | undefined;
-  onToggleGesture?: (() => void) | undefined;
-  gestureActive?: boolean | undefined;
 };
 
 export function Header({
   assistantName,
-  voiceOn,
-  onToggleVoice,
   onOpenSettings,
   onOpenLeftDrawer,
   signedIn,
   accountLabel,
   onSignIn,
   onSignOut,
-  onLive,
-  onPopout,
-  popoutActive = false,
-  onToggleGesture,
-  gestureActive = false,
 }: Props) {
   const initials = assistantName.toUpperCase().split("").join(".") + ".";
 
@@ -90,68 +66,6 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
-        {onToggleGesture && (
-          <button
-            type="button"
-            onClick={onToggleGesture}
-            title={
-              gestureActive ? "Stop Python hand-gesture camera" : "Start Python hand-gesture camera"
-            }
-            aria-label={gestureActive ? "Stop hand-gesture camera" : "Start hand-gesture camera"}
-            className={
-              gestureActive
-                ? "flex items-center gap-1.5 rounded-full border border-[color:var(--neon)]/60 bg-[color:var(--neon)]/20 px-3 py-1.5 text-xs font-medium text-foreground transition"
-                : pillBtn
-            }
-          >
-            <Hand className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden sm:inline">{gestureActive ? "Gestures On" : "Gestures"}</span>
-          </button>
-        )}
-        {onPopout && (
-          <button
-            type="button"
-            onClick={onPopout}
-            title="Pop out floating Jarvis over other windows and browser tabs"
-            aria-label="Pop out floating Jarvis"
-            className={
-              popoutActive
-                ? "flex items-center gap-1.5 rounded-full border border-[color:var(--neon)]/60 bg-[color:var(--neon)]/20 px-3 py-1.5 text-xs font-medium text-foreground transition"
-                : pillBtn
-            }
-          >
-            <PictureInPicture2 className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden sm:inline">Pop Out</span>
-          </button>
-        )}
-        {onLive && (
-          <button
-            type="button"
-            onClick={onLive}
-            aria-label="Start Jarvis Live"
-            className="flex items-center gap-1.5 rounded-full border border-[color:var(--neon)]/40 bg-[color:var(--neon)]/10 px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-[color:var(--neon)]/70 hover:bg-[color:var(--neon)]/20"
-          >
-            <Radio className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden sm:inline">Live</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onToggleVoice}
-          aria-label={voiceOn ? "Turn voice off" : "Turn voice on"}
-          className={
-            voiceOn
-              ? "flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-foreground transition hover:border-white/30"
-              : pillBtn
-          }
-        >
-          {voiceOn ? (
-            <Volume2 className="size-3.5 text-[color:var(--neon)]" />
-          ) : (
-            <VolumeX className="size-3.5 text-muted-foreground" />
-          )}
-          <span className="hidden sm:inline">Voice {voiceOn ? "On" : "Off"}</span>
-        </button>
         {signedIn ? (
           <button
             type="button"

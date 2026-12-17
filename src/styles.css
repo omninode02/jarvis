@@ -861,3 +861,14 @@
 .landing-hud .hud-menu-popover:is(:popover-open, .\:popover-open) {
   display: flex;
 }
+
+dialog.jarvis-native-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.jarvis-native-dialog::backdrop {
+  background: oklch(0.05 0.01 255 / 0.74);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

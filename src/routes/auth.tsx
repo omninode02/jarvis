@@ -1,5 +1,5 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { Orb } from "@/components/Orb/Orb";
 import { AuthCard } from "@/components/Auth/AuthCard";
@@ -40,21 +40,23 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
+  const navigatedRef = useRef(false);
   const returnTo = () =>
     next ? new URL(next, window.location.origin).toString() : `${window.location.origin}/app`;
-  const goBack = () => {
+  const goBack = useCallback(() => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
     if (next) {
-      window.location.href = returnTo();
+      void navigate({ href: next, replace: true });
       return;
     }
     void navigate({ to: "/app", replace: true });
-  };
+  }, [navigate, next]);
   const { signedIn, ready, authError, clearAuthError } = useAuth();
 
   useEffect(() => {
     if (ready && signedIn) goBack();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, signedIn]);
+  }, [goBack, ready, signedIn]);
 
   return (
     <main className="relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10">

@@ -15,6 +15,7 @@ import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
 import type { CVerifyInfo } from "@/components/Chat/MarkdownContent";
 import { SettingsPanel } from "@/components/Settings/SettingsPanel";
+import { ApiKeyGuideModal } from "@/components/Settings/ApiKeyGuideModal";
 import { BootScreen } from "@/components/Boot/BootScreen";
 import { LaunchOverlay, type LaunchTarget } from "@/components/Launch/LaunchOverlay";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -33,7 +34,6 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useWakeWord } from "@/hooks/useWakeWord";
 import { useCloudSync } from "@/hooks/useCloudSync";
-import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
 import {
@@ -200,7 +200,6 @@ function nextSentence(text: string, from: number) {
 }
 
 function Index() {
-  const navigate = useNavigate();
   const { user, signedIn, ready, authError, clearAuthError } = useAuth();
   const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
   const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
@@ -211,6 +210,7 @@ function Index() {
     voiceURI: settings.voiceURI,
     lang: settings.micLang,
     continuous: settings.micMode === "continuous" && settings.micContinuous,
+    apiKeys: settings.apiKeys,
     onError: (m) => toast.error(m),
     onInterim: (t) => {
       interimRef.current = t;
@@ -265,6 +265,9 @@ function Index() {
   const [lastProvider, setLastProvider] = useState<string | null>(null);
   const voiceOn = settings.voiceOutput;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<string>("edit");
+  const [apiKeyGuideOpen, setApiKeyGuideOpen] = useState(false);
+  const apiKeyGuideCheckedRef = useRef(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [chatMinimized, setChatMinimized] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
@@ -1026,13 +1029,25 @@ function Index() {
     return () => clearTimeout(t);
   }, [convo, busy, voice.speaking, voice.listening, captureAfterWake]);
 
-  // Require an authenticated session before accessing the /app console.
+  // Prompt newly entered operators once per session to integrate an API key in Settings -> AI & Keys.
+  const hasPersonalApiKey = useMemo(
+    () => Object.values(settings.apiKeys).some((v) => Boolean(v?.trim())),
+    [settings.apiKeys],
+  );
+
   useEffect(() => {
-    if (ready && !signedIn) {
-      const targetNext = isPopupWindow ? "/app?popout=1" : "/app";
-      void navigate({ to: "/auth", search: { next: targetNext }, replace: true });
+    if (!loaded || !ready || booting || isPopupWindow || desktopPopout) return;
+    if (apiKeyGuideCheckedRef.current) return;
+    apiKeyGuideCheckedRef.current = true;
+    if (hasPersonalApiKey) return;
+    try {
+      if (localStorage.getItem("jarvis.apiKeyGuide.dismissed") === "1") return;
+    } catch {
+      /* ignore storage errors */
     }
-  }, [isPopupWindow, navigate, ready, signedIn]);
+    const timer = setTimeout(() => setApiKeyGuideOpen(true), 450);
+    return () => clearTimeout(timer);
+  }, [booting, desktopPopout, hasPersonalApiKey, isPopupWindow, loaded, ready]);
 
   // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
   const wake = useWakeWord({
@@ -1365,22 +1380,15 @@ function Index() {
       <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-3 sm:px-6">
         <Header
           assistantName={settings.assistantName}
-          voiceOn={voiceOn}
-          onToggleVoice={() => {
-            setNow("voiceOutput", !settings.voiceOutput);
-            voice.stopSpeaking();
+          onOpenSettings={() => {
+            setSettingsTab("edit");
+            setSettingsOpen(true);
           }}
-          onOpenSettings={() => setSettingsOpen(true)}
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
           signedIn={signedIn}
           accountLabel={user?.email ?? undefined}
           onSignIn={() => setAuthOpen(true)}
           onSignOut={() => void signOut()}
-          onLive={() => setLiveOpen(true)}
-          onPopout={() => void openPopout()}
-          popoutActive={desktopPopout || Boolean(pipWindow)}
-          onToggleGesture={isDesktopApp ? () => void toggleGestureVision() : undefined}
-          gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
         />
 
         {!syncBannerDismissed && (
@@ -1388,23 +1396,53 @@ function Index() {
             <div className="flex min-w-0 items-center gap-2">
               <span
                 aria-hidden="true"
-                className="size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                className={`size-2 shrink-0 rounded-full ${
+                  signedIn
+                    ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                    : "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]"
+                }`}
               />
               <span className="truncate font-mono text-[0.68rem] text-foreground/90">
-                Cloud Sync Active · {user?.email ?? "Operator"}
+                {signedIn
+                  ? `Cloud Sync Active · ${user?.email ?? "Operator"}`
+                  : "Local Session · Not signed in"}
               </span>
               <span className="hidden text-[0.68rem] text-muted-foreground md:inline">
-                Threads, memory, settings &amp; reminders synced across Web &amp; Desktop
+                {signedIn
+                  ? "Threads, memory, settings & reminders synced across Web & Desktop"
+                  : "Sign in to sync threads, memory, settings & reminders across devices"}
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-white/25"
-              >
-                Account &amp; Sync
-              </button>
+              {!hasPersonalApiKey && (
+                <button
+                  type="button"
+                  onClick={() => setApiKeyGuideOpen(true)}
+                  className="rounded-md border border-[color:var(--neon)]/40 bg-[color:var(--neon)]/15 px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-[color:var(--neon)]/70"
+                >
+                  Setup API Key
+                </button>
+              )}
+              {signedIn ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsTab("edit");
+                    setSettingsOpen(true);
+                  }}
+                  className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-white/25"
+                >
+                  Account &amp; Sync
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-white/30"
+                >
+                  Sign in
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSyncBannerDismissed(true)}
@@ -1611,9 +1649,33 @@ function Index() {
         </DialogContent>
       </Dialog>
 
+      <ApiKeyGuideModal
+        open={apiKeyGuideOpen}
+        onClose={() => setApiKeyGuideOpen(false)}
+        onOpenSettings={() => {
+          setApiKeyGuideOpen(false);
+          setSettingsTab("providers");
+          setSettingsOpen(true);
+        }}
+        onDismissForever={() => {
+          try {
+            localStorage.setItem("jarvis.apiKeyGuide.dismissed", "1");
+          } catch {
+            /* ignore storage errors */
+          }
+          setApiKeyGuideOpen(false);
+          toast.info("You can reopen the API Key Guide anytime in Settings -> AI & Keys.");
+        }}
+      />
+
       <SettingsPanel
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
+        initialTab={settingsTab}
+        onOpenApiKeyGuide={() => {
+          setSettingsOpen(false);
+          setApiKeyGuideOpen(true);
+        }}
         settings={settings}
         update={update}
         dirty={dirty}

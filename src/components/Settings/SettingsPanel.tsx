@@ -66,6 +66,8 @@ type Props = {
   gesturePermission?: string | undefined;
   onToggleGesture?: (() => void) | undefined;
   onRequestCameraPermission?: (() => void) | undefined;
+  initialTab?: string | undefined;
+  onOpenApiKeyGuide?: (() => void) | undefined;
 };
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -115,8 +117,17 @@ export function SettingsPanel({
   gesturePermission = "ask",
   onToggleGesture,
   onRequestCameraPermission,
+  initialTab,
+  onOpenApiKeyGuide,
 }: Props) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [activeTab, setActiveTab] = useState<string>(initialTab || "edit");
+
+  useEffect(() => {
+    if (open && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -135,7 +146,8 @@ export function SettingsPanel({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="panel flex max-h-[88dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl lg:max-w-4xl">
         <Tabs
-          defaultValue="edit"
+          value={activeTab}
+          onValueChange={setActiveTab}
           className="flex min-h-0 flex-1 flex-col sm:grid sm:grid-cols-[205px_minmax(0,1fr)]"
         >
           {/* Left sidebar navigation (horizontal pill bar on mobile) */}
@@ -201,6 +213,7 @@ export function SettingsPanel({
                   searchApiKey={settings.searchApiKey}
                   onSearchKeyChange={(key) => update("searchApiKey", key)}
                   lastProvider={lastProvider}
+                  onOpenGuide={onOpenApiKeyGuide}
                 />
               </TabsContent>
 

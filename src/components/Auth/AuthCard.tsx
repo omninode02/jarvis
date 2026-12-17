@@ -1,17 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import {
-  ArrowLeft,
-  Check,
-  Copy,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Loader2,
-  MailCheck,
-  RefreshCw,
-  Shield,
-} from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, Loader2, MailCheck, Shield } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 
@@ -40,7 +29,7 @@ function friendlyAuthError(raw: string, mode: Mode): string {
     return "This OAuth provider isn't configured in Supabase yet. Add its Client ID & Secret in Supabase -> Auth -> Providers (callback: https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback), or sign in with Email below.";
   }
   if (msg.includes("redirect") && (msg.includes("not allowed") || msg.includes("invalid"))) {
-    return "Auth redirect URL mismatch — add your Vercel URL in Supabase Dashboard -> Auth -> URL Configuration, or sign in with Email + Password here.";
+    return "Redirect URL isn't authorized for OAuth on this domain yet. Sign in with Email + Password or Magic link below.";
   }
   if (msg.includes("signups not allowed for otp") || msg.includes("otp_disabled")) {
     return "No account found for that email with Magic link. Switch to the Create tab first, or use Email + Password.";
@@ -99,6 +88,38 @@ function GitHubIcon() {
   );
 }
 
+let cachedExternalProviders: Record<OAuthProvider, OAuthState> | null = null;
+
+/** Read enabled OAuth providers from GoTrue `/auth/v1/settings` without mutating PKCE storage. */
+async function fetchExternalProviders(): Promise<Record<OAuthProvider, OAuthState>> {
+  if (cachedExternalProviders) return cachedExternalProviders;
+  if (typeof window === "undefined") return { google: "unconfigured", github: "unconfigured" };
+
+  const host = window.location.hostname;
+  const onLovable = /(?:lovable\.app|lovableproject\.com)$/i.test(host);
+  const url = import.meta.env["VITE_SUPABASE_URL"];
+  const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) {
+    return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+  }
+
+  try {
+    const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
+    if (!res.ok) {
+      return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+    }
+    const data = (await res.json()) as { external?: { google?: boolean; github?: boolean } };
+    const result: Record<OAuthProvider, OAuthState> = {
+      google: onLovable || data.external?.google ? "ready" : "unconfigured",
+      github: data.external?.github ? "ready" : "unconfigured",
+    };
+    cachedExternalProviders = result;
+    return result;
+  } catch {
+    return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+  }
+}
+
 /** Clean Obsidian-glass auth card supporting Google & GitHub OAuth, email/password, confirmation resend, and magic links. */
 export function AuthCard({
   redirectUrl,
@@ -119,39 +140,6 @@ export function AuthCard({
     google: "checking",
     github: "checking",
   });
-  const [showOAuthSetup, setShowOAuthSetup] = useState(false);
-  const [copiedUri, setCopiedUri] = useState(false);
-
-  const CALLBACK_URI = "https://girfhwzxuiavuswyekpu.supabase.co/auth/v1/callback";
-  const SUPABASE_PROVIDERS_URL =
-    "https://supabase.com/dashboard/project/girfhwzxuiavuswyekpu/auth/providers";
-
-  const probeOAuthProvider = async (provider: OAuthProvider): Promise<OAuthState> => {
-    if (typeof window === "undefined") return "unconfigured";
-    const host = window.location.hostname;
-    if (provider === "google" && /(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
-      return "ready";
-    }
-    try {
-      const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
-      });
-      if (oauthErr || !data?.url) return "unconfigured";
-      const probe = await fetch(data.url, { redirect: "manual" });
-      if (
-        probe.type === "opaqueredirect" ||
-        probe.status === 0 ||
-        (probe.status >= 300 && probe.status < 400)
-      ) {
-        return "ready";
-      }
-      if (!probe.ok) return "unconfigured";
-      return "ready";
-    } catch {
-      return "ready";
-    }
-  };
 
   useEffect(() => {
     if (initialError) setError(friendlyAuthError(initialError, "signin"));
@@ -159,16 +147,13 @@ export function AuthCard({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([probeOAuthProvider("google"), probeOAuthProvider("github")]).then(
-      ([google, github]) => {
-        if (active) setOauthStatus({ google, github });
-      },
-    );
+    void fetchExternalProviders().then((status) => {
+      if (active) setOauthStatus(status);
+    });
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [redirectUrl]);
+  }, []);
 
   const switchMode = (nextMode: Mode) => {
     setMode(nextMode);
@@ -267,7 +252,6 @@ export function AuthCard({
   };
 
   const startOAuth = async (provider: OAuthProvider) => {
-    const label = provider === "google" ? "Google" : "GitHub";
     setError(null);
     setUnconfirmedEmail(null);
     const host = window.location.hostname;
@@ -287,15 +271,10 @@ export function AuthCard({
       return;
     }
 
-    if (oauthStatus[provider] === "unconfigured") {
-      setShowOAuthSetup((prev) => !prev);
-      return;
-    }
-
     setBusy(true);
     const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
+      options: { redirectTo: redirectUrl },
     });
     if (oauthErr) {
       setBusy(false);
@@ -307,30 +286,7 @@ export function AuthCard({
     if (!data?.url) {
       setBusy(false);
       onSuccess();
-      return;
     }
-    try {
-      const probe = await fetch(data.url, { redirect: "manual" });
-      if (probe.type !== "opaqueredirect" && probe.status !== 0 && !probe.ok) {
-        const bodyText = await probe.text().catch(() => "");
-        let detail = bodyText;
-        try {
-          detail =
-            (JSON.parse(bodyText) as { msg?: string; error_description?: string }).msg || detail;
-        } catch {
-          /* keep raw */
-        }
-        setOauthStatus((prev) => ({ ...prev, [provider]: "unconfigured" }));
-        setBusy(false);
-        const msg = friendlyAuthError(detail, mode);
-        setError(msg);
-        toast.error(`${label} OAuth needs Supabase setup — use Email below.`);
-        return;
-      }
-    } catch {
-      /* proceed with browser redirect */
-    }
-    window.location.href = data.url;
   };
 
   const forgot = async () => {
@@ -537,105 +493,6 @@ export function AuthCard({
                   : "Sign in"}
             </button>
           </form>
-
-          {(oauthStatus.google === "unconfigured" || oauthStatus.github === "unconfigured") && (
-            <div className="space-y-2 border-t border-border/60 pt-2.5">
-              <button
-                type="button"
-                onClick={() => setShowOAuthSetup((v) => !v)}
-                className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-[0.7rem] text-muted-foreground transition hover:border-white/25 hover:text-foreground"
-              >
-                <span className="flex items-center gap-2">
-                  {oauthStatus.google === "unconfigured" && <GoogleIcon />}
-                  {oauthStatus.github === "unconfigured" && <GitHubIcon />}
-                  <span>
-                    {oauthStatus.google === "unconfigured" && oauthStatus.github === "unconfigured"
-                      ? "Google & GitHub Sign-In (requires Supabase setup)"
-                      : oauthStatus.github === "unconfigured"
-                        ? "GitHub Sign-In (requires Supabase setup)"
-                        : "Google Sign-In (requires Supabase setup)"}
-                  </span>
-                </span>
-                <span className="font-mono text-[0.6rem] text-[color:var(--neon)]">
-                  {showOAuthSetup ? "Hide" : "Setup"}
-                </span>
-              </button>
-
-              {showOAuthSetup && (
-                <div className="space-y-2 rounded-xl border border-amber-400/25 bg-amber-500/10 p-3 text-[0.68rem] leading-relaxed text-amber-100">
-                  <p className="font-medium text-amber-200">
-                    Enable OAuth provider Client ID &amp; Secret in Supabase Auth Providers.
-                  </p>
-                  <p className="text-amber-100/85">
-                    1. Add this Authorized Callback / Redirect URI in your OAuth app settings:
-                  </p>
-                  <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2 py-1">
-                    <code className="min-w-0 flex-1 truncate font-mono text-[0.62rem] text-foreground">
-                      {CALLBACK_URI}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard.writeText(CALLBACK_URI).then(() => {
-                          setCopiedUri(true);
-                          setTimeout(() => setCopiedUri(false), 1600);
-                        });
-                      }}
-                      aria-label="Copy Supabase callback URI"
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[0.6rem] text-muted-foreground hover:bg-white/10 hover:text-foreground"
-                    >
-                      {copiedUri ? (
-                        <Check className="size-3 text-[color:var(--success)]" />
-                      ) : (
-                        <Copy className="size-3" />
-                      )}
-                      {copiedUri ? "Copied" : "Copy"}
-                    </button>
-                  </div>
-                  <p className="text-amber-100/85">
-                    2. Paste the Client ID &amp; Secret into Supabase Auth Providers, then click
-                    Re-check.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <a
-                      href={SUPABASE_PROVIDERS_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/40 px-2.5 py-1 text-[0.65rem] font-medium text-foreground transition hover:bg-black/60"
-                    >
-                      Open Supabase Providers <ExternalLink className="size-3" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOauthStatus({ google: "checking", github: "checking" });
-                        void Promise.all([
-                          probeOAuthProvider("google"),
-                          probeOAuthProvider("github"),
-                        ]).then(([google, github]) => {
-                          setOauthStatus({ google, github });
-                          if (google === "ready" && github === "ready") {
-                            setShowOAuthSetup(false);
-                            toast.success("Google & GitHub Sign-In are ready!");
-                          } else if (google === "ready" || github === "ready") {
-                            toast.success(
-                              `${google === "ready" ? "Google" : "GitHub"} Sign-In is ready!`,
-                            );
-                          } else {
-                            toast.info("Still missing OAuth provider credentials in Supabase.");
-                          }
-                        });
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/40 px-2.5 py-1 text-[0.65rem] font-medium text-foreground transition hover:bg-black/60"
-                    >
-                      <RefreshCw className="size-3" />
-                      Re-check
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
 
           {onSkip && (
             <button

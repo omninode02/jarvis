@@ -1,6 +1,45 @@
 import { useEffect, useRef, useState } from "react";
 import { acquireMic, micOwner, releaseMic } from "@/lib/mic-arbiter";
 
+interface WakeSpeechAlternative {
+  transcript: string;
+}
+
+interface WakeSpeechResult {
+  readonly length: number;
+  [index: number]: WakeSpeechAlternative | undefined;
+}
+
+interface WakeSpeechResultEvent {
+  readonly resultIndex: number;
+  readonly results: {
+    readonly length: number;
+    [index: number]: WakeSpeechResult | undefined;
+  };
+}
+
+interface WakeSpeechErrorEvent {
+  readonly error?: string;
+}
+
+interface WakeSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((e: WakeSpeechResultEvent) => void) | null;
+  onerror: ((e: WakeSpeechErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type WakeSpeechWindow = Window & {
+  SpeechRecognition?: new () => WakeSpeechRecognition;
+  webkitSpeechRecognition?: new () => WakeSpeechRecognition;
+  jarvisDesktop?: { isDesktop?: boolean };
+};
 
 type WakeOptions = {
   /** Master switch from settings. */
@@ -28,7 +67,17 @@ function normalise(text: string) {
  * onto the real wake word so detection doesn't silently miss.
  */
 const MISHEARD: Record<string, string[]> = {
-  jarvis: ["jarvice", "jarves", "jarvus", "jarvis", "travis", "service", "jervis", "javis", "charvis"],
+  jarvis: [
+    "jarvice",
+    "jarves",
+    "jarvus",
+    "jarvis",
+    "travis",
+    "service",
+    "jervis",
+    "javis",
+    "charvis",
+  ],
 };
 
 function fuzzyVariants(phrase: string): string[] {
@@ -47,7 +96,14 @@ function fuzzyVariants(phrase: string): string[] {
  * recogniser so the main dictation session stays untouched, and steps aside
  * whenever the assistant is speaking or actively listening.
  */
-export function useWakeWord({ enabled, phrase, lang = "en-IN", paused = false, onWake, onError }: WakeOptions) {
+export function useWakeWord({
+  enabled,
+  phrase,
+  lang = "en-IN",
+  paused = false,
+  onWake,
+  onError,
+}: WakeOptions) {
   const [armed, setArmed] = useState(false);
   const [heard, setHeard] = useState(false);
   const cbRef = useRef({ onWake, onError });
@@ -61,10 +117,16 @@ export function useWakeWord({ enabled, phrase, lang = "en-IN", paused = false, o
       setArmed(false);
       return;
     }
-    const w = window as any;
+    const w = window as WakeSpeechWindow;
+    // Electron builds lack Google Chrome's proprietary Web Speech key; disable wake word
+    // silently so desktop users aren't spammed with speech-service errors.
+    if (w.jarvisDesktop?.isDesktop) {
+      setArmed(false);
+      return;
+    }
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) {
-      cbRef.current.onError?.("Wake word needs Chrome, Edge or Safari.");
+      setArmed(false);
       return;
     }
 
@@ -123,7 +185,7 @@ export function useWakeWord({ enabled, phrase, lang = "en-IN", paused = false, o
       return false;
     };
 
-    recog.onresult = (e: any) => {
+    recog.onresult = (e: WakeSpeechResultEvent) => {
       if (
         typeof window !== "undefined" &&
         "speechSynthesis" in window &&
@@ -146,7 +208,7 @@ export function useWakeWord({ enabled, phrase, lang = "en-IN", paused = false, o
       }
     };
 
-    recog.onerror = (e: any) => {
+    recog.onerror = (e: WakeSpeechErrorEvent) => {
       const err = e?.error;
       if (err === "not-allowed" || err === "service-not-allowed") {
         alive = false;
@@ -217,7 +279,6 @@ export function useWakeWord({ enabled, phrase, lang = "en-IN", paused = false, o
       setArmed(false);
     };
   }, [enabled, paused, lang]);
-
 
   return { armed, heard };
 }

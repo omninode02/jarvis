@@ -69,6 +69,7 @@ type Props = {
   searchApiKey: string;
   onSearchKeyChange: (key: string) => void;
   lastProvider: string | null;
+  onOpenGuide?: (() => void) | undefined;
 };
 
 /** View/reorder the AI provider fallback chain, add local API keys, pick models, and test keys. */
@@ -82,6 +83,7 @@ export function ProvidersTab({
   searchApiKey,
   onSearchKeyChange,
   lastProvider,
+  onOpenGuide,
 }: Props) {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -160,13 +162,24 @@ export function ProvidersTab({
       </div>
 
       <div>
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <ServerCog className="size-3.5" /> Providers, Models &amp; API Keys
           </p>
-          <span className="text-[0.65rem] text-muted-foreground">
-            Saved locally · click Save changes below
-          </span>
+          <div className="flex items-center gap-2">
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="rounded-lg border border-[color:var(--neon)]/35 bg-[color:var(--neon)]/10 px-2 py-0.5 text-[0.65rem] font-medium text-foreground transition hover:border-[color:var(--neon)]/70"
+              >
+                Setup Guide
+              </button>
+            )}
+            <span className="text-[0.65rem] text-muted-foreground">
+              Saved locally · click Save changes below
+            </span>
+          </div>
         </div>
         {error && <p className="mb-2 text-xs text-destructive">{error}</p>}
         <ul className="space-y-2.5">
@@ -189,7 +202,10 @@ export function ProvidersTab({
                     : `no ${KEY_NAMES[p.id]} — skipped`;
 
             return (
-              <li key={p.id} className="space-y-2 rounded-xl border border-border bg-white/[0.02] p-3">
+              <li
+                key={p.id}
+                className="space-y-2 rounded-xl border border-border bg-white/[0.02] p-3"
+              >
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
                   <div className="min-w-0 flex-1">
@@ -321,10 +337,13 @@ export function ProvidersTab({
         <div className="flex items-center justify-between gap-2">
           <div>
             <p className="flex items-center gap-1.5 text-sm font-medium">
-              <Globe className="size-3.5 text-[color:var(--neon)]" /> Web Search Grounding Key (Optional)
+              <Globe className="size-3.5 text-[color:var(--neon)]" /> Web Search Grounding Key
+              (Optional)
             </p>
             <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
-              Supports Tavily (<code className="font-mono">tvly-…</code>), Brave (<code className="font-mono">BSA…</code>), or Serper. Without a key, Gemini uses built-in Google Search when Web is toggled on.
+              Supports Tavily (<code className="font-mono">tvly-…</code>), Brave (
+              <code className="font-mono">BSA…</code>), or Serper. Without a key, Gemini uses
+              built-in Google Search when Web is toggled on.
             </p>
           </div>
           <span
@@ -372,7 +391,9 @@ export function ProvidersTab({
       </div>
 
       <label className="block space-y-1.5">
-        <span className="block text-xs font-medium text-muted-foreground">Order string (editable)</span>
+        <span className="block text-xs font-medium text-muted-foreground">
+          Order string (editable)
+        </span>
         <input
           className="h-10 w-full rounded-xl border border-input bg-white/[0.04] px-3 font-mono text-xs outline-none focus:border-white/30"
           value={value}

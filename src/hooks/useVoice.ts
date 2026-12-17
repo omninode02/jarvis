@@ -3,10 +3,53 @@ import { acquireMic, releaseMic } from "@/lib/mic-arbiter";
 
 export type OrbState = "idle" | "listening" | "thinking" | "speaking";
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  readonly isFinal: boolean;
+  readonly length: number;
+  [index: number]: SpeechRecognitionAlternativeLike | undefined;
+}
+
+interface SpeechRecognitionResultEventLike {
+  readonly resultIndex: number;
+  readonly results: {
+    readonly length: number;
+    [index: number]: SpeechRecognitionResultLike | undefined;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  readonly error?: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((e: SpeechRecognitionResultEventLike) => void) | null;
+  onerror: ((e: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitAudioContext?: typeof AudioContext;
+  jarvisDesktop?: { isDesktop?: boolean };
+};
+
 type VoiceOptions = {
   voiceURI: string;
   lang?: string;
   continuous?: boolean;
+  apiKeys?: Record<string, string> | undefined;
   onError?: (message: string) => void;
   onInterim?: (text: string) => void;
 };
@@ -22,7 +65,10 @@ function normalizeWords(text: string): string[] {
     .filter(Boolean);
 }
 
-function isEchoMatch(heard: string, recent: Array<{ text: string; words: string[]; at: number }>): boolean {
+function isEchoMatch(
+  heard: string,
+  recent: Array<{ text: string; words: string[]; at: number }>,
+): boolean {
   const now = Date.now();
   const heardWords = normalizeWords(heard);
   if (heardWords.length < 2) return false;
@@ -51,6 +97,7 @@ export function useVoice({
   voiceURI,
   lang = "en-IN",
   continuous = true,
+  apiKeys,
   onError,
   onInterim,
 }: VoiceOptions) {
@@ -60,7 +107,12 @@ export function useVoice({
   const [speaking, setSpeaking] = useState(false);
   const [level, setLevel] = useState(0);
 
-  const recogRef = useRef<any>(null);
+  const recogRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<BlobPart[]>([]);
+  const forceRecorderRef = useRef(false);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heardSpeechRef = useRef(false);
   const wantListeningRef = useRef(false);
   const pausedForSpeechRef = useRef(false);
   const isSpeakingRef = useRef(false);
@@ -73,6 +125,8 @@ export function useVoice({
   const ctxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const resultRef = useRef<((t: string) => void) | null>(null);
+  const apiKeysRef = useRef(apiKeys);
+  apiKeysRef.current = apiKeys;
   const cbRef = useRef({ onError, onInterim });
   cbRef.current = { onError, onInterim };
   const startRecogRef = useRef<() => void>(() => {});
@@ -80,11 +134,25 @@ export function useVoice({
   useEffect(() => {
     if (typeof window === "undefined") return;
     setSupported("speechSynthesis" in window);
-    const w = window as any;
-    setMicSupported(Boolean(w.SpeechRecognition || w.webkitSpeechRecognition));
+    const w = window as SpeechWindow;
+    const hasWebSpeech = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+    const hasMediaRecorder =
+      typeof navigator !== "undefined" &&
+      Boolean(navigator.mediaDevices?.getUserMedia) &&
+      typeof MediaRecorder !== "undefined";
+    // Stock Electron builds expose webkitSpeechRecognition without Google's cloud key,
+    // so prefer MediaRecorder + /api/transcribe on desktop.
+    if (w.jarvisDesktop?.isDesktop) {
+      forceRecorderRef.current = true;
+    }
+    setMicSupported(hasWebSpeech || hasMediaRecorder);
   }, []);
 
   const stopMeter = useCallback(() => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -94,14 +162,15 @@ export function useVoice({
     setLevel(0);
   }, []);
 
-  /** Real mic amplitude via WebAudio so the orb reacts to the actual voice. */
+  /** Real mic amplitude via WebAudio so the orb reacts to the actual voice and drives desktop VAD. */
   const startMeter = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       streamRef.current = stream;
-      const Ctx = window.AudioContext ?? (window as any).webkitAudioContext;
+      const Ctx = window.AudioContext ?? (window as SpeechWindow).webkitAudioContext;
+      if (!Ctx) throw new Error("AudioContext unavailable");
       const ctx: AudioContext = new Ctx();
       ctxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
@@ -118,12 +187,36 @@ export function useVoice({
         }
         const rms = Math.sqrt(sum / data.length);
         setLevel((prev) => prev * 0.6 + Math.min(1, rms * 6) * 0.4);
+
+        const rec = mediaRecorderRef.current;
+        if (rec && rec.state === "recording") {
+          if (rms > 0.018) {
+            heardSpeechRef.current = true;
+            if (silenceTimerRef.current) {
+              clearTimeout(silenceTimerRef.current);
+              silenceTimerRef.current = null;
+            }
+          } else if (heardSpeechRef.current && !silenceTimerRef.current) {
+            silenceTimerRef.current = setTimeout(() => {
+              silenceTimerRef.current = null;
+              if (mediaRecorderRef.current?.state === "recording") {
+                mediaRecorderRef.current.stop();
+              }
+            }, 1350);
+          }
+        }
+
         rafRef.current = requestAnimationFrame(tick);
       };
       tick();
       return true;
-    } catch {
-      cbRef.current.onError?.("Microphone access blocked. Allow mic permission in your browser.");
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      const msg =
+        name === "NotFoundError" || name === "DevicesNotFoundError"
+          ? "No microphone hardware detected. Check your Windows audio input."
+          : "Microphone access denied. Allow mic permission in Windows and app settings.";
+      cbRef.current.onError?.(msg);
       return false;
     }
   }, []);
@@ -271,6 +364,20 @@ export function useVoice({
       clearTimeout(resumeTimerRef.current);
       resumeTimerRef.current = null;
     }
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current?.state === "recording") {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        /* ignore */
+      }
+      // onstop handler will release the stream after encoding/transcribing.
+      setListening(false);
+      return;
+    }
     try {
       recogRef.current?.stop();
     } catch {
@@ -283,7 +390,7 @@ export function useVoice({
   }, [stopMeter]);
 
   const createRecognizer = useCallback(() => {
-    const w = window as any;
+    const w = window as SpeechWindow;
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) return null;
     const recog = new SR();
@@ -292,7 +399,7 @@ export function useVoice({
     recog.interimResults = true;
     recog.maxAlternatives = 3;
 
-    recog.onresult = (e: any) => {
+    recog.onresult = (e: SpeechRecognitionResultEventLike) => {
       // Ignore any audio captured while Jarvis is speaking or within acoustic echo cooldown.
       if (isSpeakingRef.current || ttsBusy() || Date.now() < echoCooldownUntilRef.current) {
         return;
@@ -304,7 +411,7 @@ export function useVoice({
         const text = (result?.[0]?.transcript ?? "").trim();
         if (!text) continue;
         if (isEchoMatch(text, recentSpokenRef.current)) continue;
-        if (result.isFinal) {
+        if (result?.isFinal) {
           resultRef.current?.(text);
         } else {
           interim += ` ${text}`;
@@ -313,15 +420,30 @@ export function useVoice({
       if (interim.trim()) cbRef.current.onInterim?.(interim.trim());
     };
 
-    recog.onerror = (e: any) => {
+    recog.onerror = (e: SpeechRecognitionErrorEventLike) => {
       const err = e?.error;
       if (err === "no-speech" || err === "aborted") return; // benign, onend restarts
-      if (err === "not-allowed" || err === "service-not-allowed") {
-        wantListeningRef.current = false;
-        pausedForSpeechRef.current = false;
-        cbRef.current.onError?.("Microphone permission denied. Enable it in your browser settings.");
-      } else if (err === "network") {
-        cbRef.current.onError?.("Speech service unreachable. Check your connection.");
+      if (err === "not-allowed" || err === "service-not-allowed" || err === "network") {
+        // In Electron or restricted browsers, Web Speech API fails with network/service-not-allowed.
+        // Fall back seamlessly to MediaRecorder -> /api/transcribe.
+        forceRecorderRef.current = true;
+        try {
+          recog.abort?.();
+        } catch {
+          /* ignore */
+        }
+        recogRef.current = null;
+        if (wantListeningRef.current) {
+          void startRecogRef.current();
+          return;
+        }
+        if (err === "not-allowed") {
+          wantListeningRef.current = false;
+          pausedForSpeechRef.current = false;
+          cbRef.current.onError?.(
+            "Microphone permission denied. Enable it in your system settings.",
+          );
+        }
       } else if (err === "audio-capture") {
         wantListeningRef.current = false;
         pausedForSpeechRef.current = false;
@@ -339,7 +461,12 @@ export function useVoice({
       // Chrome ends the session on silence — restart while the user wants to listen.
       if (wantListeningRef.current) {
         setTimeout(() => {
-          if (!wantListeningRef.current || pausedForSpeechRef.current || isSpeakingRef.current || ttsBusy()) {
+          if (
+            !wantListeningRef.current ||
+            pausedForSpeechRef.current ||
+            isSpeakingRef.current ||
+            ttsBusy()
+          ) {
             return;
           }
           try {
@@ -357,13 +484,99 @@ export function useVoice({
     return recog;
   }, [continuous, lang, stopMeter]);
 
-  const startRecognizerSession = useCallback(async () => {
-    if (!wantListeningRef.current || isSpeakingRef.current || ttsBusy()) return false;
-    void startMeter();
-    const recog = createRecognizer();
-    if (!recog) {
+  const startMediaRecorderSession = useCallback(async () => {
+    if (typeof MediaRecorder === "undefined" || !streamRef.current) return false;
+    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+
+    let recorder: MediaRecorder;
+    try {
+      recorder = mimeType
+        ? new MediaRecorder(streamRef.current, { mimeType })
+        : new MediaRecorder(streamRef.current);
+    } catch {
+      cbRef.current.onError?.("Audio recording is unsupported on this device.");
+      stopMeter();
       releaseMic("dictation");
       return false;
+    }
+
+    mediaChunksRef.current = [];
+    heardSpeechRef.current = false;
+    mediaRecorderRef.current = recorder;
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) mediaChunksRef.current.push(ev.data);
+    };
+
+    recorder.onstop = () => {
+      const chunks = mediaChunksRef.current;
+      mediaChunksRef.current = [];
+      mediaRecorderRef.current = null;
+      wantListeningRef.current = false;
+      setListening(false);
+      stopMeter();
+      releaseMic("dictation");
+
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      if (blob.size < 1200) {
+        cbRef.current.onInterim?.("");
+        return;
+      }
+
+      cbRef.current.onInterim?.("Transcribing…");
+      const form = new FormData();
+      form.append("audio", blob, "voice.webm");
+      form.append("lang", lang);
+      if (apiKeysRef.current?.["groq"]) form.append("groqKey", apiKeysRef.current["groq"]);
+      if (apiKeysRef.current?.["openai"]) form.append("openaiKey", apiKeysRef.current["openai"]);
+
+      void fetch("/api/transcribe", { method: "POST", body: form })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+          if (!res.ok) {
+            cbRef.current.onError?.(
+              data.error ||
+                "Voice transcription failed. Check your Groq or OpenAI key in Settings -> AI & Keys.",
+            );
+            cbRef.current.onInterim?.("");
+            return;
+          }
+          const text = (data.text ?? "").trim();
+          cbRef.current.onInterim?.("");
+          if (text && !isEchoMatch(text, recentSpokenRef.current)) {
+            resultRef.current?.(text);
+          }
+        })
+        .catch(() => {
+          cbRef.current.onInterim?.("");
+          cbRef.current.onError?.("Could not reach transcription service.");
+        });
+    };
+
+    cbRef.current.onInterim?.("Listening…");
+    recorder.start(250);
+    setListening(true);
+    return true;
+  }, [lang, stopMeter]);
+
+  const startRecognizerSession = useCallback(async () => {
+    if (!wantListeningRef.current || isSpeakingRef.current || ttsBusy()) return false;
+    const meterOk = await startMeter();
+    if (!meterOk || !wantListeningRef.current) return false;
+
+    const w = window as SpeechWindow;
+    const hasWebSpeech = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+    if (forceRecorderRef.current || !hasWebSpeech) {
+      return startMediaRecorderSession();
+    }
+
+    const recog = createRecognizer();
+    if (!recog) {
+      return startMediaRecorderSession();
     }
     recogRef.current = recog;
     try {
@@ -374,12 +587,12 @@ export function useVoice({
       try {
         recog.start();
       } catch {
-        /* ignore */
+        return startMediaRecorderSession();
       }
     }
     setListening(true);
     return true;
-  }, [createRecognizer, startMeter]);
+  }, [createRecognizer, startMediaRecorderSession, startMeter]);
 
   startRecogRef.current = () => {
     void startRecognizerSession();
@@ -387,8 +600,13 @@ export function useVoice({
 
   const startListening = useCallback(
     async (onResult: (text: string) => void) => {
-      const w = window as any;
-      if (!(w.SpeechRecognition || w.webkitSpeechRecognition)) return false;
+      const w = window as SpeechWindow;
+      const hasWebSpeech = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+      const hasMediaRecorder =
+        typeof navigator !== "undefined" &&
+        Boolean(navigator.mediaDevices?.getUserMedia) &&
+        typeof MediaRecorder !== "undefined";
+      if (!hasWebSpeech && !hasMediaRecorder) return false;
       resultRef.current = onResult;
       pausedForSpeechRef.current = false;
       if (resumeTimerRef.current) {
