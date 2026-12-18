@@ -43,7 +43,7 @@ export const Route = createFileRoute("/api/transcribe")({
             }
           : openaiKey
             ? {
-                url: "https://api.openai.com/openai/v1/audio/transcriptions",
+                url: "https://api.openai.com/v1/audio/transcriptions",
                 model: "gpt-4o-mini-transcribe",
                 key: openaiKey,
                 provider: "OpenAI",
