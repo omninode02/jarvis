@@ -176,19 +176,25 @@ function parseStoredSettings(raw: string | null): AssistantSettings {
   };
 }
 
-export function useSettings() {
+export function useSettings(scopeKey = "local:default") {
   const [settings, setSettings] = useState<AssistantSettings>(DEFAULTS);
   const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const storageKey = `${KEY}::${scopeKey}`;
 
   useEffect(() => {
+    setLoaded(false);
     try {
-      setSettings(parseStoredSettings(localStorage.getItem(KEY)));
+      const raw =
+        localStorage.getItem(storageKey) ??
+        (scopeKey === "local:default" ? localStorage.getItem(KEY) : null);
+      setSettings(parseStoredSettings(raw));
     } catch {
-      /* ignore */
+      setSettings(DEFAULTS);
     }
+    setDirty(false);
     setLoaded(true);
-  }, []);
+  }, [scopeKey, storageKey]);
 
   // Apply visual tokens live so changes preview instantly, but only persist on save().
   useEffect(() => {
@@ -212,12 +218,12 @@ export function useSettings() {
 
   const save = useCallback(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(settings));
+      localStorage.setItem(storageKey, JSON.stringify(settings));
     } catch {
       /* ignore storage errors */
     }
     setDirty(false);
-  }, [settings]);
+  }, [settings, storageKey]);
 
   /** Persist one change immediately (header voice toggle) without marking the panel dirty. */
   const setNow = useCallback(
@@ -225,24 +231,27 @@ export function useSettings() {
       setSettings((s) => {
         const next = { ...s, [key]: value };
         try {
-          localStorage.setItem(KEY, JSON.stringify(next));
+          localStorage.setItem(storageKey, JSON.stringify(next));
         } catch {
           /* ignore */
         }
         return next;
       });
     },
-    [],
+    [storageKey],
   );
 
   const discard = useCallback(() => {
     try {
-      setSettings(parseStoredSettings(localStorage.getItem(KEY)));
+      const raw =
+        localStorage.getItem(storageKey) ??
+        (scopeKey === "local:default" ? localStorage.getItem(KEY) : null);
+      setSettings(parseStoredSettings(raw));
     } catch {
       setSettings(DEFAULTS);
     }
     setDirty(false);
-  }, []);
+  }, [scopeKey, storageKey]);
 
   return { settings, update, applyAll, setNow, loaded, dirty, save, discard };
 }

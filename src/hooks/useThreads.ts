@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Message } from "@/components/Chat/ChatPanel";
 
 export type ChatThread = {
@@ -61,16 +61,21 @@ function downloadFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-export function useThreads() {
+export function useThreads(scopeKey = "local:default") {
   const [threads, setThreads] = useState<ChatThread[]>(() => [makeThread()]);
   const [activeId, setActiveId] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
+  const hydratedScopeRef = useRef<string | null>(null);
 
-  // Hydrate from localStorage (migrating legacy single-stream history on first load).
+  const threadsStorageKey = `${THREADS_KEY}::${scopeKey}`;
+  const activeStorageKey = `${ACTIVE_THREAD_KEY}::${scopeKey}`;
+
+  // Hydrate from per-user localStorage (migrating legacy history only for the default local profile).
   useEffect(() => {
+    setLoaded(false);
     try {
-      const rawThreads = localStorage.getItem(THREADS_KEY);
-      const rawActive = localStorage.getItem(ACTIVE_THREAD_KEY);
+      const rawThreads = localStorage.getItem(threadsStorageKey);
+      const rawActive = localStorage.getItem(activeStorageKey);
       if (rawThreads) {
         const parsed = (JSON.parse(rawThreads) as ChatThread[])
           .map((t) => ({ ...t, messages: pruneMessages(t.messages ?? []) }))
@@ -79,38 +84,48 @@ export function useThreads() {
           setThreads(parsed);
           const validActive = parsed.some((t) => t.id === rawActive) ? rawActive! : parsed[0]!.id;
           setActiveId(validActive);
+          hydratedScopeRef.current = scopeKey;
           setLoaded(true);
           return;
         }
       }
 
-      const legacyRaw = localStorage.getItem(LEGACY_HISTORY_KEY);
-      const legacyMsgs = legacyRaw ? pruneMessages(JSON.parse(legacyRaw) as Message[]) : [];
-      const initial = makeThread(deriveTitle(legacyMsgs, "New Chat"), legacyMsgs);
-      setThreads([initial]);
-      setActiveId(initial.id);
+      if (scopeKey === "local:default") {
+        const legacyRaw = localStorage.getItem(LEGACY_HISTORY_KEY);
+        const legacyMsgs = legacyRaw ? pruneMessages(JSON.parse(legacyRaw) as Message[]) : [];
+        const initial = makeThread(deriveTitle(legacyMsgs, "New Chat"), legacyMsgs);
+        setThreads([initial]);
+        setActiveId(initial.id);
+      } else {
+        const fresh = makeThread();
+        setThreads([fresh]);
+        setActiveId(fresh.id);
+      }
     } catch {
       const fallback = makeThread();
       setThreads([fallback]);
       setActiveId(fallback.id);
     }
+    hydratedScopeRef.current = scopeKey;
     setLoaded(true);
-  }, []);
+  }, [scopeKey, threadsStorageKey, activeStorageKey]);
 
-  // Persist threads + active id + keep legacy key synced with active thread for 3-day recall compatibility.
+  // Persist threads + active id only when hydrated for the current scopeKey.
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || hydratedScopeRef.current !== scopeKey) return;
     try {
-      localStorage.setItem(THREADS_KEY, JSON.stringify(threads));
-      if (activeId) localStorage.setItem(ACTIVE_THREAD_KEY, activeId);
-      const current = threads.find((t) => t.id === activeId) ?? threads[0];
-      if (current) {
-        localStorage.setItem(LEGACY_HISTORY_KEY, JSON.stringify(pruneMessages(current.messages)));
+      localStorage.setItem(threadsStorageKey, JSON.stringify(threads));
+      if (activeId) localStorage.setItem(activeStorageKey, activeId);
+      if (scopeKey === "local:default") {
+        const current = threads.find((t) => t.id === activeId) ?? threads[0];
+        if (current) {
+          localStorage.setItem(LEGACY_HISTORY_KEY, JSON.stringify(pruneMessages(current.messages)));
+        }
       }
     } catch {
       /* ignore quota errors */
     }
-  }, [threads, activeId, loaded]);
+  }, [threads, activeId, loaded, scopeKey, threadsStorageKey, activeStorageKey]);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeId) ?? threads[0]!,

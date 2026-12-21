@@ -34,6 +34,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useWakeWord } from "@/hooks/useWakeWord";
 import { useCloudSync } from "@/hooks/useCloudSync";
+import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
 import {
@@ -206,9 +207,15 @@ function nextSentence(text: string, from: number) {
 function Index() {
   const { openSettings: initialSettingsTab } = Route.useSearch();
   const { user, signedIn, ready, authError, clearAuthError } = useAuth();
+  const operatorProfiles = useOperatorProfiles();
+  const scopeKey =
+    ready && signedIn && user?.id
+      ? `user:${user.id}`
+      : `local:${operatorProfiles.activeProfile.id}`;
   const [syncBannerDismissed, setSyncBannerDismissed] = useState(false);
-  const { settings, update, applyAll, setNow, loaded, dirty, save, discard } = useSettings();
-  const memory = useMemory();
+  const { settings, update, applyAll, setNow, loaded, dirty, save, discard } =
+    useSettings(scopeKey);
+  const memory = useMemory(scopeKey);
   /** Latest interim transcript — used as a fallback when wake-word capture times out. */
   const interimRef = useRef("");
   const voice = useVoice({
@@ -237,7 +244,7 @@ function Index() {
     deleteThread,
     clearAllThreads,
     exportThread,
-  } = useThreads();
+  } = useThreads(scopeKey);
   const [input, setInput] = useState("");
   /** Image staged in the composer, sent with the next message. */
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; name: string } | null>(null);
@@ -345,7 +352,7 @@ function Index() {
     toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, {
       duration: 15000,
     });
-  });
+  }, scopeKey);
 
   // Blink browser tab title when any reminder/timer alert awaits acknowledgement.
   useEffect(() => {
@@ -1403,7 +1410,7 @@ function Index() {
           }}
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
           signedIn={signedIn}
-          accountLabel={user?.email ?? undefined}
+          accountLabel={signedIn ? (user?.email ?? undefined) : operatorProfiles.activeProfile.name}
           onSignIn={() => setAuthOpen(true)}
           onSignOut={() => void signOut()}
         />
@@ -1422,12 +1429,12 @@ function Index() {
               <span className="truncate font-mono text-[0.68rem] text-foreground/90">
                 {signedIn
                   ? `Cloud Sync Active · ${user?.email ?? "Operator"}`
-                  : "Local Session · Not signed in"}
+                  : `Isolated Profile · ${operatorProfiles.activeProfile.name}`}
               </span>
               <span className="hidden text-[0.68rem] text-muted-foreground md:inline">
                 {signedIn
                   ? "Threads, memory, settings & reminders synced across Web & Desktop"
-                  : "Sign in to sync threads, memory, settings & reminders across devices"}
+                  : "History & settings are isolated per profile — switch profiles or sign in for cloud sync"}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1653,6 +1660,31 @@ function Index() {
           <AuthCard
             redirectUrl={typeof window !== "undefined" ? `${window.location.origin}/app` : "/app"}
             initialError={authError}
+            localProfiles={
+              !signedIn
+                ? {
+                    profiles: operatorProfiles.profiles,
+                    activeId: operatorProfiles.activeProfile.id,
+                    onSelect: (id) => {
+                      operatorProfiles.switchProfile(id);
+                      const chosen = operatorProfiles.profiles.find((p) => p.id === id);
+                      setAuthOpen(false);
+                      toast.success(`Switched to isolated profile: ${chosen?.name ?? "Operator"}`);
+                    },
+                    onCreate: (name) => {
+                      const created = operatorProfiles.createProfile(name);
+                      if (created) {
+                        setAuthOpen(false);
+                        toast.success(`Created isolated profile: ${created.name}`);
+                      }
+                    },
+                    onDelete: (id) => {
+                      operatorProfiles.deleteProfile(id);
+                      toast.info("Local profile and its history removed.");
+                    },
+                  }
+                : undefined
+            }
             onSuccess={() => {
               clearAuthError();
               setAuthOpen(false);

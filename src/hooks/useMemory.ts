@@ -22,31 +22,37 @@ function normalize(s: string) {
     .replace(/[.!]+$/, "");
 }
 
-export function useMemory() {
+export function useMemory(scopeKey = "local:default") {
   const [facts, setFacts] = useState<Fact[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const hydratedScopeRef = useRef<string | null>(null);
+  const storageKey = `${KEY}::${scopeKey}`;
 
   useEffect(() => {
+    setLoaded(false);
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setFacts(JSON.parse(raw) as Fact[]);
+      const raw =
+        localStorage.getItem(storageKey) ??
+        (scopeKey === "local:default" ? localStorage.getItem(KEY) : null);
+      setFacts(raw ? (JSON.parse(raw) as Fact[]) : []);
     } catch {
-      /* ignore */
+      setFacts([]);
     }
+    hydratedScopeRef.current = scopeKey;
     setLoaded(true);
-  }, []);
+  }, [scopeKey, storageKey]);
 
   const factsRef = useRef(facts);
   factsRef.current = facts;
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || hydratedScopeRef.current !== scopeKey) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(facts.slice(-MAX_FACTS)));
+      localStorage.setItem(storageKey, JSON.stringify(facts.slice(-MAX_FACTS)));
     } catch {
       /* ignore storage errors */
     }
-  }, [facts, loaded]);
+  }, [facts, loaded, scopeKey, storageKey]);
 
   const addFact = useCallback((text: string, source: Fact["source"] = "manual") => {
     const clean = normalize(text);

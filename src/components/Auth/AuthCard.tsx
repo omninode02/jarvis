@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Eye, EyeOff, Loader2, MailCheck, Shield } from "lucide-react";
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Loader2,
+  MailCheck,
+  Plus,
+  Shield,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
+import type { OperatorProfile } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 
@@ -8,12 +19,21 @@ type Mode = "signin" | "signup" | "magic";
 type OAuthProvider = "google" | "github";
 type OAuthState = "checking" | "ready" | "unconfigured";
 
+type LocalProfilesConfig = {
+  profiles: OperatorProfile[];
+  activeId: string;
+  onSelect: (id: string) => void;
+  onCreate: (name: string) => void;
+  onDelete?: (id: string) => void;
+};
+
 type Props = {
   redirectUrl: string;
   onSuccess: () => void;
   onSkip?: () => void;
   skipLabel?: string;
   initialError?: string | null | undefined;
+  localProfiles?: LocalProfilesConfig | undefined;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -136,7 +156,9 @@ export function AuthCard({
   onSkip,
   skipLabel = "Continue as guest",
   initialError,
+  localProfiles,
 }: Props) {
+  const [newProfileName, setNewProfileName] = useState("");
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -502,6 +524,80 @@ export function AuthCard({
                   : "Sign in"}
             </button>
           </form>
+
+          {localProfiles && (
+            <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[0.65rem] tracking-wider text-[color:var(--neon)] uppercase">
+                  Instant Local Profiles (Isolated History)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {localProfiles.profiles.map((p) => {
+                  const active = p.id === localProfiles.activeId;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs transition ${
+                        active
+                          ? "border-[color:var(--neon)]/60 bg-[color:var(--neon)]/15 text-foreground"
+                          : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:text-foreground"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => localProfiles.onSelect(p.id)}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        {active && <UserCheck className="size-3 text-[color:var(--neon)]" />}
+                        <span>{p.name}</span>
+                      </button>
+                      {p.id !== "default" && localProfiles.onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => localProfiles.onDelete?.(p.id)}
+                          aria-label={`Delete ${p.name} profile`}
+                          className="ml-0.5 rounded p-0.5 text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newProfileName}
+                  onChange={(e) => setNewProfileName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && newProfileName.trim()) {
+                      e.preventDefault();
+                      localProfiles.onCreate(newProfileName);
+                      setNewProfileName("");
+                    }
+                  }}
+                  placeholder="New profile name (e.g. Alex)"
+                  aria-label="New local profile name"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-white/[0.04] px-2.5 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-white/30"
+                />
+                <button
+                  type="button"
+                  disabled={!newProfileName.trim()}
+                  onClick={() => {
+                    if (!newProfileName.trim()) return;
+                    localProfiles.onCreate(newProfileName);
+                    setNewProfileName("");
+                  }}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-xs font-medium text-foreground transition hover:border-white/30 disabled:opacity-40"
+                >
+                  <Plus className="size-3" />
+                  Create
+                </button>
+              </div>
+            </div>
+          )}
 
           {onSkip && (
             <button

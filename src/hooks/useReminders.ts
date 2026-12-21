@@ -63,7 +63,10 @@ export function playAlertChime() {
       setTimeout(() => void ctx.close().catch(() => {}), 1200);
     };
     if (ctx.state === "suspended") {
-      void ctx.resume().then(play).catch(() => void ctx.close().catch(() => {}));
+      void ctx
+        .resume()
+        .then(play)
+        .catch(() => void ctx.close().catch(() => {}));
     } else {
       play();
     }
@@ -73,32 +76,39 @@ export function playAlertChime() {
 }
 
 /** Persistent reminder & focus timer scheduler — fires side-effects cleanly outside state updaters. */
-export function useReminders(onFire: (r: Reminder) => void) {
+export function useReminders(onFire: (r: Reminder) => void, scopeKey = "local:default") {
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported">("unsupported");
+  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(
+    "unsupported",
+  );
   const fireRef = useRef(onFire);
   fireRef.current = onFire;
   const remindersRef = useRef<Reminder[]>([]);
   remindersRef.current = reminders;
   const firedIdsRef = useRef<Set<string>>(new Set());
+  const hydratedScopeRef = useRef<string | null>(null);
+  const storageKey = `${KEY}::${scopeKey}`;
 
   useEffect(() => {
+    setLoaded(false);
     try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) {
-        const parsed = (JSON.parse(raw) as Reminder[]).filter((r) => !r.fired);
-        remindersRef.current = parsed;
-        setReminders(parsed);
-      }
+      const raw =
+        localStorage.getItem(storageKey) ??
+        (scopeKey === "local:default" ? localStorage.getItem(KEY) : null);
+      const parsed = raw ? (JSON.parse(raw) as Reminder[]).filter((r) => !r.fired) : [];
+      remindersRef.current = parsed;
+      setReminders(parsed);
     } catch {
-      /* ignore */
+      remindersRef.current = [];
+      setReminders([]);
     }
     if (typeof window !== "undefined" && "Notification" in window) {
       setPermission(Notification.permission);
     }
+    hydratedScopeRef.current = scopeKey;
     setLoaded(true);
-  }, []);
+  }, [scopeKey, storageKey]);
 
   const requestPermission = useCallback(async () => {
     const granted = await requestDesktopAlertPermission();
@@ -109,13 +119,13 @@ export function useReminders(onFire: (r: Reminder) => void) {
   }, []);
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || hydratedScopeRef.current !== scopeKey) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(reminders));
+      localStorage.setItem(storageKey, JSON.stringify(reminders));
     } catch {
       /* ignore quota */
     }
-  }, [reminders, loaded]);
+  }, [reminders, loaded, scopeKey, storageKey]);
 
   useEffect(() => {
     if (!loaded || reminders.length === 0) return;
@@ -141,7 +151,9 @@ export function useReminders(onFire: (r: Reminder) => void) {
     tick();
     const id = setInterval(tick, 1000);
     const nextDue = reminders.reduce((min, r) => Math.min(min, r.dueAt), Infinity);
-    const delay = Number.isFinite(nextDue) ? Math.min(Math.max(0, nextDue - Date.now()), 3_600_000) : 0;
+    const delay = Number.isFinite(nextDue)
+      ? Math.min(Math.max(0, nextDue - Date.now()), 3_600_000)
+      : 0;
     const exactId = Number.isFinite(nextDue) ? setTimeout(tick, delay + 25) : null;
     const onWake = () => {
       if (document.visibilityState === "visible") tick();
@@ -198,5 +210,15 @@ export function useReminders(onFire: (r: Reminder) => void) {
   }, []);
   const clear = useCallback(() => setReminders([]), []);
 
-  return { reminders, add, extend, remove, clear, replaceAll, loaded, permission, requestPermission };
+  return {
+    reminders,
+    add,
+    extend,
+    remove,
+    clear,
+    replaceAll,
+    loaded,
+    permission,
+    requestPermission,
+  };
 }
