@@ -10,6 +10,7 @@ function listen(channel, cb) {
 contextBridge.exposeInMainWorld("jarvisDesktop", {
   isDesktop: true,
   setLiveMini: (on) => ipcRenderer.send("live-mini", !!on),
+  setLiveEyeOverlay: (payload) => ipcRenderer.send("live-eye-overlay", payload),
   setPopout: (on) => ipcRenderer.send("popout-mode", !!on),
   hideToTray: () => ipcRenderer.send("hide-to-tray"),
   quitApp: () => ipcRenderer.send("quit-app"),

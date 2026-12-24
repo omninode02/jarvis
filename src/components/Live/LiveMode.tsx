@@ -4,7 +4,10 @@ import { Mic, MicOff, PhoneOff, PictureInPicture2, Radio, X } from "lucide-react
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
 import type { OrbState } from "@/hooks/useVoice";
 
-type DesktopBridge = { setLiveMini?: (on: boolean) => void };
+type DesktopBridge = {
+  setLiveMini?: (on: boolean) => void;
+  setLiveEyeOverlay?: (payload: { active: boolean; state?: OrbState; muted?: boolean }) => void;
+};
 type PipApi = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
 
 function desktop(): DesktopBridge | undefined {
@@ -14,7 +17,7 @@ function pipApi(): PipApi | undefined {
   return (window as unknown as { documentPictureInPicture?: PipApi }).documentPictureInPicture;
 }
 
-/** Gemini-Live style orb: a breathing round orb with a luminous dot that orbits the ring while active. */
+/** Animated robotic eyes inside a glowing live orb that tracks voice state across tabs. */
 function MinimalOrb({
   state,
   level,
@@ -27,15 +30,19 @@ function MinimalOrb({
   muted?: boolean;
 }) {
   const active = !muted && (state === "listening" || state === "speaking");
-  const ringSize = Math.round(size * 0.62);
-  const coreSize = Math.round(size * 0.42);
-  const dotSize = Math.max(6, Math.round(size * 0.055));
+  const ringSize = Math.round(size * 0.84);
+  const coreSize = Math.round(size * 0.66);
+  const dotSize = Math.max(6, Math.round(size * 0.065));
   const glow = active ? 0.35 + level * 0.45 : 0.14;
   const accent = muted
     ? "var(--muted-foreground)"
     : state === "speaking"
       ? "var(--neon)"
       : "var(--primary)";
+  const eyeScaleY = muted ? 0.38 : state === "speaking" ? 1.16 : active ? 0.96 : 0.78;
+  const eyeW = Math.round(coreSize * 0.64);
+  const eyeH = Math.round(coreSize * 0.36);
+
   return (
     <div
       className="relative grid select-none place-items-center"
@@ -52,16 +59,49 @@ function MinimalOrb({
         />
       )}
       <div
-        className="rounded-full border border-white/15 bg-card/50 backdrop-blur-md"
+        className="grid place-items-center rounded-full border border-white/15 bg-slate-950/90 backdrop-blur-md"
         style={{
           width: coreSize,
           height: coreSize,
-          transform: `scale(${1 + (active ? level * 0.12 : 0)})`,
+          transform: `scale(${1 + (active ? level * 0.09 : 0)})`,
           transition: "transform 120ms ease-out, box-shadow 120ms ease-out",
           boxShadow: `0 0 ${18 + glow * 46}px color-mix(in oklab, ${accent} ${Math.round(glow * 75)}%, transparent)`,
           animation: "orb-breathe 4.2s ease-in-out infinite",
         }}
-      />
+      >
+        <svg
+          width={eyeW}
+          height={eyeH}
+          viewBox="0 0 56 32"
+          fill="none"
+          aria-hidden="true"
+          style={{
+            transform: `scaleY(${eyeScaleY})`,
+            transition: "transform 150ms ease",
+          }}
+        >
+          <rect
+            x="6"
+            y="6"
+            width="16"
+            height="20"
+            rx="8"
+            fill={accent}
+            style={{ filter: active ? `drop-shadow(0 0 8px ${accent})` : undefined }}
+          />
+          <rect
+            x="34"
+            y="6"
+            width="16"
+            height="20"
+            rx="8"
+            fill={accent}
+            style={{ filter: active ? `drop-shadow(0 0 8px ${accent})` : undefined }}
+          />
+          <circle cx="14" cy="14" r="3" fill="#ecfeff" opacity={active ? 0.92 : 0.45} />
+          <circle cx="42" cy="14" r="3" fill="#ecfeff" opacity={active ? 0.92 : 0.45} />
+        </svg>
+      </div>
       {/* Orbiting Live Dot that follows the round orb perimeter when active */}
       <div
         className="pointer-events-none absolute rounded-full"
@@ -85,19 +125,6 @@ function MinimalOrb({
           }}
         />
       </div>
-      {/* Center core dot */}
-      <span
-        className="absolute rounded-full"
-        style={{
-          width: Math.max(5, Math.round(dotSize * 0.85)),
-          height: Math.max(5, Math.round(dotSize * 0.85)),
-          background: accent,
-          opacity: active ? 0.95 : 0.45,
-          boxShadow: active ? `0 0 10px ${accent}` : undefined,
-          transition: "opacity 140ms linear, transform 140ms ease",
-          transform: `scale(${active ? 1 + level * 0.3 : 1})`,
-        }}
-      />
     </div>
   );
 }
@@ -141,16 +168,18 @@ export function LiveMode({
   }, []);
 
   const popOut = useCallback(async () => {
-    const bridge = desktop();
-    if (bridge?.setLiveMini) {
-      bridge.setLiveMini(true);
-      setMini(true);
+    if (desktop()?.setLiveEyeOverlay) {
+      desktop()?.setLiveEyeOverlay?.({
+        active: true,
+        state: speaking ? "speaking" : "listening",
+        muted: call.muted,
+      });
       return;
     }
     const api = pipApi();
     if (!api || pipRef.current) return;
     try {
-      const w = await api.requestWindow({ width: 240, height: 300 });
+      const w = await api.requestWindow({ width: 190, height: 215 });
       for (const sheet of Array.from(document.styleSheets)) {
         try {
           const css = Array.from(sheet.cssRules)
@@ -179,7 +208,7 @@ export function LiveMode({
     } catch {
       /* user dismissed or unsupported */
     }
-  }, []);
+  }, [call.muted, speaking]);
 
   const exitMini = useCallback(() => {
     desktop()?.setLiveMini?.(false);
@@ -205,40 +234,38 @@ export function LiveMode({
   const start = () => {
     setCaption("");
     call.start();
+    // Open the cross-tab Robotic Eyes overlay immediately on user gesture (never minimizes the tab).
+    if (pipApi() && !desktop()?.setLiveEyeOverlay) {
+      void popOut();
+    }
   };
   const end = () => {
     call.stop();
     closePip();
     exitMini();
+    desktop()?.setLiveEyeOverlay?.({ active: false });
   };
 
-  // Desktop app: shrink to a floating always-on-top orb when focus leaves.
-  // Browser: open the picture-in-picture orb automatically when leaving the app/tab.
+  // Keep Electron's separate floating Robotic Eyes overlay synced without shrinking or minimizing the main window.
   useEffect(() => {
-    if (!live) return;
-    const onLeave = () => {
-      if (desktop()?.setLiveMini) {
-        desktop()?.setLiveMini?.(true);
-        setMini(true);
-        return;
-      }
-      if (pipApi() && !pipRef.current) void popOut();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") onLeave();
-    };
-    window.addEventListener("blur", onLeave);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("blur", onLeave);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [live, popOut]);
+    const bridge = desktop();
+    if (!bridge?.setLiveEyeOverlay) return;
+    if (!live) {
+      bridge.setLiveEyeOverlay({ active: false });
+      return;
+    }
+    bridge.setLiveEyeOverlay({
+      active: true,
+      state: speaking ? "speaking" : "listening",
+      muted: call.muted,
+    });
+  }, [live, speaking, call.muted]);
 
   useEffect(() => {
     if (call.status === "closed") {
       closePip();
       exitMini();
+      desktop()?.setLiveEyeOverlay?.({ active: false });
     }
   }, [call.status, closePip, exitMini]);
 

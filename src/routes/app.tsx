@@ -399,23 +399,30 @@ function Index() {
   useEffect(() => setGreeting(greetingFor(new Date())), []);
 
   useEffect(() => {
+    setInput("");
+    setPendingImage(null);
+    setFiredAlerts([]);
+    apiKeyGuideCheckedRef.current = false;
     try {
-      if (localStorage.getItem("rakz.assistant.chatMinimized.v1") === "1") {
-        setChatMinimized(true);
-      }
+      setChatMinimized(
+        localStorage.getItem(`rakz.assistant.chatMinimized.v1::${scopeKey}`) === "1",
+      );
     } catch {
-      /* ignore */
+      setChatMinimized(false);
     }
-  }, []);
+  }, [scopeKey]);
 
-  const toggleChatMinimized = useCallback((next: boolean) => {
-    setChatMinimized(next);
-    try {
-      localStorage.setItem("rakz.assistant.chatMinimized.v1", next ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  }, []);
+  const toggleChatMinimized = useCallback(
+    (next: boolean) => {
+      setChatMinimized(next);
+      try {
+        localStorage.setItem(`rakz.assistant.chatMinimized.v1::${scopeKey}`, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+    },
+    [scopeKey],
+  );
 
   useEffect(() => {
     setStats((s) => ({
@@ -1061,13 +1068,13 @@ function Index() {
     apiKeyGuideCheckedRef.current = true;
     if (hasPersonalApiKey) return;
     try {
-      if (localStorage.getItem("jarvis.apiKeyGuide.dismissed") === "1") return;
+      if (localStorage.getItem(`jarvis.apiKeyGuide.dismissed::${scopeKey}`) === "1") return;
     } catch {
       /* ignore storage errors */
     }
     const timer = setTimeout(() => setApiKeyGuideOpen(true), 450);
     return () => clearTimeout(timer);
-  }, [booting, desktopPopout, hasPersonalApiKey, initialSettingsTab, isPopupWindow, loaded, ready]);
+  }, [booting, desktopPopout, hasPersonalApiKey, initialSettingsTab, isPopupWindow, loaded, ready, scopeKey]);
 
   // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
   const wake = useWakeWord({
@@ -1709,7 +1716,7 @@ function Index() {
         }}
         onDismissForever={() => {
           try {
-            localStorage.setItem("jarvis.apiKeyGuide.dismissed", "1");
+            localStorage.setItem(`jarvis.apiKeyGuide.dismissed::${scopeKey}`, "1");
           } catch {
             /* ignore storage errors */
           }

@@ -23,6 +23,7 @@ const APP_URL = process.env.JARVIS_APP_URL || "https://jarvis-ai-os.indusforge.w
 const APP_ORIGIN = new URL(APP_URL).origin;
 
 let mainWin = null;
+let liveEyeWin = null;
 let tray = null;
 let isQuitting = false;
 let popoutMode = false;
@@ -648,10 +649,74 @@ function createWindow() {
   win.loadURL(APP_URL);
 }
 
+function updateLiveEyeOverlay(payload) {
+  const active = Boolean(payload && payload.active);
+  if (!active) {
+    if (liveEyeWin && !liveEyeWin.isDestroyed()) {
+      liveEyeWin.close();
+    }
+    liveEyeWin = null;
+    return;
+  }
+  const state = String((payload && payload.state) || "listening");
+  const muted = Boolean(payload && payload.muted);
+  const accent = muted ? "#94a3b8" : state === "speaking" ? "#38bdf8" : "#22d3ee";
+  const eyeScaleY = state === "speaking" ? "1.18" : state === "listening" ? "0.95" : "0.75";
+
+  if (!liveEyeWin || liveEyeWin.isDestroyed()) {
+    const { workArea } = screen.getPrimaryDisplay();
+    liveEyeWin = new BrowserWindow({
+      width: 118,
+      height: 118,
+      x: workArea.x + workArea.width - 142,
+      y: workArea.y + workArea.height - 142,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      hasShadow: false,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    liveEyeWin.setAlwaysOnTop(true, "screen-saver");
+    liveEyeWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    liveEyeWin.on("closed", () => {
+      liveEyeWin = null;
+    });
+    liveEyeWin.webContents.on("will-navigate", (e, url) => {
+      if (url === "jarvis://focus-main") {
+        e.preventDefault();
+        if (mainWin && !mainWin.isDestroyed()) {
+          if (popoutMode) exitPopout();
+          if (mainWin.isMinimized()) mainWin.restore();
+          mainWin.show();
+          mainWin.focus();
+        }
+      }
+    });
+  }
+
+  const html = `<!doctype html><html><body style="margin:0;background:transparent;overflow:hidden;display:grid;place-items:center;height:100vh;user-select:none;-webkit-app-region:drag;">
+  <div onclick="location.href='jarvis://focus-main'" title="J.A.R.V.I.S. Live — click to open" style="-webkit-app-region:no-drag;cursor:pointer;width:88px;height:88px;border-radius:9999px;background:radial-gradient(circle at 30% 30%,rgba(15,23,42,.96),rgba(2,6,23,.98));border:2px solid ${accent};box-shadow:0 0 24px ${accent}66,inset 0 0 18px ${accent}33;display:grid;place-items:center;position:relative;">
+    <svg width="56" height="32" viewBox="0 0 56 32" fill="none" style="transform:scaleY(${eyeScaleY});transition:transform .16s ease;">
+      <rect x="6" y="7" width="16" height="18" rx="8" fill="${accent}" style="filter:drop-shadow(0 0 8px ${accent})"/>
+      <rect x="34" y="7" width="16" height="18" rx="8" fill="${accent}" style="filter:drop-shadow(0 0 8px ${accent})"/>
+      <circle cx="14" cy="14" r="3" fill="#ecfeff" opacity="0.9"/>
+      <circle cx="42" cy="14" r="3" fill="#ecfeff" opacity="0.9"/>
+    </svg>
+    <span style="position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:9999px;background:${muted ? "#f59e0b" : "#34d399"};box-shadow:0 0 8px ${muted ? "#f59e0b" : "#34d399"};"></span>
+  </div></body></html>`;
+  void liveEyeWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
 ipcMain.on("live-mini", (_e, on) => {
   if (on) enterLiveOrb(false);
   else exitPopout();
 });
+ipcMain.on("live-eye-overlay", (_e, payload) => updateLiveEyeOverlay(payload));
 ipcMain.on("popout-mode", (_e, on) => {
   if (on) enterPopout(true);
   else exitPopout();
@@ -698,6 +763,7 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  if (liveEyeWin && !liveEyeWin.isDestroyed()) liveEyeWin.close();
   stopGestureSidecar(false);
 });
 
