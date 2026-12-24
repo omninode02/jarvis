@@ -378,7 +378,7 @@ function LandingPage() {
 
                 <a
                   href={WINDOWS_DOWNLOAD_URL}
-                  download="J.A.R.V.I.S.Setup.1.0.5.exe"
+                  download="J.A.R.V.I.S.Setup.1.0.6.exe"
                   onClick={openPostDownloadGuide}
                   className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-amber-400/50 bg-amber-400/12 px-5 py-3 font-mono text-xs font-medium tracking-[0.12em] text-amber-200 uppercase transition hover:border-amber-300 hover:bg-amber-400/20"
                 >
