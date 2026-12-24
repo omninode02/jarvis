@@ -1536,6 +1536,9 @@ function Index() {
         onLiveChange={(isLive) => {
           if (isLive) setConvo(false);
         }}
+        aiMode={settings.aiMode}
+        ollamaUrl={settings.ollamaUrl}
+        ollamaModel={settings.ollamaModel}
       />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 

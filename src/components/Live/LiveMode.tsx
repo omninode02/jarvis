@@ -5,6 +5,10 @@ import type { OrbState } from "@/hooks/useVoice";
 
 type DesktopBridge = {
   setLiveEyeOverlay?: (payload: { active: boolean; state?: OrbState; muted?: boolean }) => void;
+  ollamaStatus?: (opts?: {
+    baseUrl?: string;
+    model?: string;
+  }) => Promise<{ running: boolean; installed: boolean; modelAvailable: boolean; model: string }>;
 };
 type PipApi = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
 
@@ -188,6 +192,9 @@ export function LiveMode({
   lastReply,
   onSendTurn,
   onLiveChange,
+  aiMode = "local",
+  ollamaUrl = "http://localhost:11434",
+  ollamaModel = "llama3.2:1b",
 }: {
   open: boolean;
   onOpen?: () => void;
@@ -199,10 +206,16 @@ export function LiveMode({
   lastReply: string;
   onSendTurn: (text: string) => void;
   onLiveChange?: (live: boolean) => void;
+  aiMode?: "local" | "cloud";
+  ollamaUrl?: string;
+  ollamaModel?: string;
 }) {
   const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
   const [pip, setPip] = useState<Window | null>(null);
+  const [ollamaReady, setOllamaReady] = useState<
+    "checking" | "ready" | "offline" | "missing-model" | null
+  >(null);
   const [badgeOffset, setBadgeOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragRef = useRef<{
     active: boolean;
@@ -218,6 +231,34 @@ export function LiveMode({
   onSendRef.current = onSendTurn;
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
+
+  useEffect(() => {
+    if (!open || aiMode !== "local") {
+      setOllamaReady(null);
+      return;
+    }
+    const bridge = desktop();
+    if (!bridge?.ollamaStatus) {
+      setOllamaReady(null);
+      return;
+    }
+    let cancelled = false;
+    setOllamaReady("checking");
+    void bridge
+      .ollamaStatus({ baseUrl: ollamaUrl, model: ollamaModel })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.running) setOllamaReady("offline");
+        else if (!res.modelAvailable) setOllamaReady("missing-model");
+        else setOllamaReady("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setOllamaReady("offline");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, aiMode, ollamaUrl, ollamaModel]);
 
   const closePip = useCallback(() => {
     pipRef.current?.close();
@@ -471,6 +512,25 @@ export function LiveMode({
               <span className="font-mono text-[0.62rem] tracking-widest text-cyan-300">
                 · {statusText}
               </span>
+              {ollamaReady && (
+                <span
+                  className={`hidden sm:inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[0.58rem] tracking-wider uppercase ${
+                    ollamaReady === "ready"
+                      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
+                      : ollamaReady === "checking"
+                        ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
+                        : "border-amber-400/40 bg-amber-400/10 text-amber-300"
+                  }`}
+                >
+                  {ollamaReady === "ready"
+                    ? `Ollama · ${ollamaModel}`
+                    : ollamaReady === "checking"
+                      ? "Checking Ollama…"
+                      : ollamaReady === "missing-model"
+                        ? `Model ${ollamaModel} missing`
+                        : "Ollama Offline"}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
