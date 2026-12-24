@@ -60,8 +60,9 @@ export function Header({
             </Link>
           </h1>
         </div>
-        <span className="ml-1 hidden rounded-full border border-border bg-white/[0.03] px-2.5 py-0.5 font-mono text-[0.62rem] text-muted-foreground md:inline">
-          v5.75
+        <span className="ml-1 hidden items-center gap-1.5 rounded-full border border-[color:var(--neon)]/30 bg-[color:var(--neon)]/10 px-2.5 py-0.5 font-mono text-[0.62rem] font-medium text-[color:var(--neon)] md:inline-flex">
+          <span className="size-1.5 rounded-full bg-[color:var(--neon)] shadow-[0_0_6px_var(--neon)]" />
+          v6.0 · OS
         </span>
       </div>
 

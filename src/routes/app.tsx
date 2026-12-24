@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
 import { LiveMode } from "@/components/Live/LiveMode";
-import { LeftSidebar } from "@/components/Sidebar/LeftSidebar";
+import { LeftSidebar, type LeftQuickAction } from "@/components/Sidebar/LeftSidebar";
 import { type AiStats } from "@/components/Stats/StatsSidebar";
 import { SideDrawer } from "@/components/Hud/SideDrawer";
 import { ProactiveBar } from "@/components/Proactive/ProactiveBar";
@@ -1508,6 +1508,23 @@ function Index() {
               facts={memory.facts.length}
               pending={reminders.reminders.length}
               stats={stats}
+              onQuickAction={(action: LeftQuickAction) => {
+                if (action === "live") setLiveOpen(true);
+                else if (action === "new-thread") {
+                  createThread();
+                  toast.success("Started new conversation thread.");
+                } else if (action === "focus") {
+                  void requestDesktopAlertPermission();
+                  reminders.add("Focus Sprint", Date.now() + 25 * 60_000, {
+                    kind: "timer",
+                    durationMs: 25 * 60_000,
+                  });
+                  toast.success("Started 25m Focus timer.");
+                } else if (action === "settings") {
+                  setSettingsTab("providers");
+                  setSettingsOpen(true);
+                }
+              }}
             />
           </div>
 
@@ -1594,6 +1611,23 @@ function Index() {
                 onRun={(command) => submitRef.current(command)}
                 onDismissReminder={reminders.remove}
               />
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                {[
+                  { label: "System Status", cmd: "Check system status" },
+                  { label: "25m Focus", cmd: "Set a 25 minute focus timer" },
+                  { label: "Web Brief", cmd: "Search today's top tech news" },
+                  { label: "Code Assist", cmd: "Help me write and debug code" },
+                ].map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => void submitRef.current(chip.cmd)}
+                    className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[0.62rem] text-muted-foreground transition hover:border-[color:var(--neon)]/45 hover:bg-[color:var(--neon)]/10 hover:text-foreground"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <p className="hidden flex-wrap items-center justify-center gap-x-2 pt-3 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:flex">
               <span>Created by</span>
