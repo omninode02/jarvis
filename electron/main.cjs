@@ -18,6 +18,7 @@ const path = require("node:path");
 const { executeLocalAction, listLocalControlCapabilities } = require("./local-control.cjs");
 const {
   checkOllamaStatus,
+  startOllamaService,
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,
@@ -792,6 +793,7 @@ ipcMain.handle("run-local-action", (_e, payload) =>
 );
 ipcMain.handle("get-local-capabilities", () => listLocalControlCapabilities());
 ipcMain.handle("ollama-status", (_e, opts) => checkOllamaStatus(opts || {}));
+ipcMain.handle("ollama-start", (_e, opts) => startOllamaService(opts || {}));
 ipcMain.handle("ollama-pull-model", (event, opts) =>
   pullOllamaModel(opts || {}, (progress) => {
     if (!event.sender.isDestroyed()) {

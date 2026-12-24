@@ -1,4 +1,4 @@
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -320,10 +320,60 @@ function abortOllamaChat(requestId) {
   }
 }
 
+function resolveOllamaBinary() {
+  const candidates = ["ollama"];
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    candidates.push(path.join(process.env.LOCALAPPDATA, "Programs", "Ollama", "ollama.exe"));
+  }
+  return candidates;
+}
+
+/**
+ * Spawns `ollama serve` detached in the background when Ollama is installed but not running.
+ */
+async function startOllamaService(opts = {}) {
+  const current = await checkOllamaStatus(opts);
+  if (current.running) return { ok: true, status: current };
+
+  const candidates = resolveOllamaBinary();
+  let started = false;
+  for (const bin of candidates) {
+    if (bin.includes(path.sep) && !fs.existsSync(bin)) continue;
+    try {
+      const child = spawn(bin, ["serve"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.unref();
+      started = true;
+      break;
+    } catch {
+      /* try next candidate */
+    }
+  }
+
+  if (!started) {
+    return {
+      ok: false,
+      error: "Could not locate Ollama executable. Please install Ollama from ollama.com/download.",
+    };
+  }
+
+  // Give the daemon a moment to bind port 11434, then verify.
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const next = await checkOllamaStatus(opts);
+    if (next.running) return { ok: true, status: next };
+  }
+  return { ok: false, error: "Ollama was launched, but is still starting up. Click Re-check in a moment." };
+}
+
 module.exports = {
   DEFAULT_OLLAMA_URL,
   DEFAULT_OLLAMA_MODEL,
   checkOllamaStatus,
+  startOllamaService,
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,

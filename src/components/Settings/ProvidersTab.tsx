@@ -40,6 +40,10 @@ type OllamaPullProgress = {
 
 type OllamaBridge = {
   ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
+  ollamaStart?: (opts?: {
+    baseUrl?: string;
+    model?: string;
+  }) => Promise<{ ok: boolean; status?: OllamaStatusResult; error?: string }>;
   ollamaPullModel?: (opts?: {
     baseUrl?: string;
     model?: string;
@@ -140,6 +144,7 @@ export function ProvidersTab({
   const [tests, setTests] = useState<Record<string, TestState>>({});
   const [ollamaState, setOllamaState] = useState<OllamaStatusResult | null>(null);
   const [ollamaChecking, setOllamaChecking] = useState(false);
+  const [ollamaStarting, setOllamaStarting] = useState(false);
   const [ollamaPulling, setOllamaPulling] = useState(false);
   const [ollamaPullInfo, setOllamaPullInfo] = useState<OllamaPullProgress | null>(null);
   const [ollamaPullError, setOllamaPullError] = useState<string | null>(null);
@@ -168,6 +173,21 @@ export function ProvidersTab({
       setOllamaPullInfo(progress);
     });
   }, []);
+
+  const handleStartOllama = async () => {
+    const bridge = getOllamaBridge();
+    if (!bridge?.ollamaStart) return;
+    setOllamaStarting(true);
+    setOllamaPullError(null);
+    try {
+      const res = await bridge.ollamaStart({ baseUrl: ollamaUrl, model: ollamaModel });
+      if (res.status) setOllamaState(res.status);
+      else await checkOllama();
+      if (!res.ok && res.error) setOllamaPullError(res.error);
+    } finally {
+      setOllamaStarting(false);
+    }
+  };
 
   const handlePullModel = async () => {
     const bridge = getOllamaBridge();
@@ -364,8 +384,9 @@ export function ProvidersTab({
                 <span>
                   {ollamaState.installed ? (
                     <>
-                      Run <code className="font-mono text-foreground">ollama serve</code> or launch
-                      the Ollama Windows app, then click Re-check.
+                      Ollama is installed but stopped. Click{" "}
+                      <strong className="text-foreground">Start Ollama</strong> or run{" "}
+                      <code className="font-mono text-foreground">ollama serve</code>.
                     </>
                   ) : (
                     <>
@@ -374,7 +395,17 @@ export function ProvidersTab({
                     </>
                   )}
                 </span>
-                {!ollamaState.installed && (
+                {ollamaState.installed ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartOllama()}
+                    disabled={ollamaStarting}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--neon)] px-2.5 py-1 font-mono text-xs font-semibold text-black transition hover:opacity-90 disabled:opacity-60"
+                  >
+                    {ollamaStarting && <Loader2 className="size-3 animate-spin" />}
+                    {ollamaStarting ? "Starting…" : "Start Ollama"}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={() => getOllamaBridge()?.openExternal?.("https://ollama.com/download")}

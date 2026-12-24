@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   runLocalAction: (payload) => ipcRenderer.invoke("run-local-action", payload),
   getLocalCapabilities: () => ipcRenderer.invoke("get-local-capabilities"),
   ollamaStatus: (opts) => ipcRenderer.invoke("ollama-status", opts),
+  ollamaStart: (opts) => ipcRenderer.invoke("ollama-start", opts),
   ollamaPullModel: (opts) => ipcRenderer.invoke("ollama-pull-model", opts),
   ollamaChatStart: (payload) => ipcRenderer.invoke("ollama-chat-start", payload),
   ollamaChatAbort: (requestId) => ipcRenderer.send("ollama-chat-abort", String(requestId || "")),
