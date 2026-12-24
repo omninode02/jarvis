@@ -203,6 +203,15 @@ export function LiveMode({
   const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
   const [pip, setPip] = useState<Window | null>(null);
+  const [badgeOffset, setBadgeOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({ active: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
   const pipRef = useRef<Window | null>(null);
 
   const onSendRef = useRef(onSendTurn);
@@ -349,6 +358,26 @@ export function LiveMode({
     }
     bridge.setLiveEyeOverlay({ active: true, state: orbState, muted });
   }, [live, orbState, muted]);
+
+  // Close floating Live PiP / Desktop overlay immediately when the entire tab or app closes.
+  useEffect(() => {
+    const cleanupOnClose = () => {
+      try {
+        pipRef.current?.close();
+      } catch {
+        /* ignore */
+      }
+      pipRef.current = null;
+      desktop()?.setLiveEyeOverlay?.({ active: false });
+    };
+    window.addEventListener("pagehide", cleanupOnClose);
+    window.addEventListener("beforeunload", cleanupOnClose);
+    return () => {
+      window.removeEventListener("pagehide", cleanupOnClose);
+      window.removeEventListener("beforeunload", cleanupOnClose);
+      cleanupOnClose();
+    };
+  }, []);
 
   const returnToApp = useCallback(() => {
     const w = pipRef.current as (Window & { opener?: Window | null }) | null;
@@ -524,12 +553,42 @@ export function LiveMode({
         </div>
       )}
 
-      {/* Floating Robotic Eyes badge inside the app when Live is minimized */}
+      {/* Movable floating Robotic Eyes badge inside the app when Live is minimized */}
       {!open && live && !pip && (
-        <div className="fixed bottom-6 right-6 z-[60] flex items-center gap-2.5 rounded-full border border-cyan-400/35 bg-slate-950/90 p-1.5 pr-3 shadow-[0_0_36px_rgba(34,211,238,0.28)] backdrop-blur-xl">
+        <div
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button[data-no-drag='1']")) return;
+            dragRef.current = {
+              active: true,
+              moved: false,
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: badgeOffset.x,
+              origY: badgeOffset.y,
+            };
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!dragRef.current.active) return;
+            const dx = e.clientX - dragRef.current.startX;
+            const dy = e.clientY - dragRef.current.startY;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragRef.current.moved = true;
+            setBadgeOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+          }}
+          onPointerUp={() => {
+            dragRef.current.active = false;
+          }}
+          style={{
+            transform: `translate3d(${badgeOffset.x}px, ${badgeOffset.y}px, 0)`,
+          }}
+          title="Drag to move · Tap eyes to expand"
+          className="fixed bottom-6 right-6 z-[60] flex cursor-grab touch-none items-center gap-2.5 rounded-full border border-cyan-400/35 bg-slate-950/90 p-1.5 pr-3 shadow-[0_0_36px_rgba(34,211,238,0.28)] backdrop-blur-xl active:cursor-grabbing"
+        >
           <button
             type="button"
-            onClick={() => onOpen?.()}
+            onClick={() => {
+              if (!dragRef.current.moved) onOpen?.();
+            }}
             aria-label="Expand Jarvis Live"
             title="Click to open J.A.R.V.I.S. Live"
             className="grid size-12 place-items-center rounded-full transition hover:scale-105"
@@ -541,15 +600,16 @@ export function LiveMode({
               muted={muted}
             />
           </button>
-          <div className="flex flex-col text-left">
+          <div className="pointer-events-none flex flex-col text-left">
             <span className="font-mono text-[0.6rem] font-semibold tracking-[0.22em] text-cyan-200 uppercase">
               LIVE · {statusText}
             </span>
-            <span className="text-[0.62rem] text-slate-400">Tap eyes to expand</span>
+            <span className="text-[0.62rem] text-slate-400">Drag to move · Tap eyes</span>
           </div>
           {(pipApi() || desktop()?.setLiveEyeOverlay) && (
             <button
               type="button"
+              data-no-drag="1"
               onClick={() => void popOut()}
               aria-label="Float Robotic Eyes over tabs"
               title="Float over all tabs"
@@ -560,6 +620,7 @@ export function LiveMode({
           )}
           <button
             type="button"
+            data-no-drag="1"
             onClick={toggleMute}
             aria-label={muted ? "Unmute" : "Mute"}
             className="grid size-7 place-items-center rounded-full border border-white/15 text-slate-300 transition hover:border-cyan-400/50 hover:text-white"
@@ -568,6 +629,7 @@ export function LiveMode({
           </button>
           <button
             type="button"
+            data-no-drag="1"
             onClick={end}
             aria-label="End live"
             title="End Live"

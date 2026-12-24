@@ -599,7 +599,20 @@ function createWindow() {
     if (!isQuitting && popoutOnExit) {
       e.preventDefault();
       win.hide();
+      return;
     }
+    if (liveEyeWin && !liveEyeWin.isDestroyed()) {
+      liveEyeWin.close();
+      liveEyeWin = null;
+    }
+  });
+
+  win.on("closed", () => {
+    if (liveEyeWin && !liveEyeWin.isDestroyed()) {
+      liveEyeWin.close();
+      liveEyeWin = null;
+    }
+    if (mainWin === win) mainWin = null;
   });
 
   // Allow microphone / notifications seamlessly while prompting explicitly before granting camera access.
@@ -676,6 +689,7 @@ function updateLiveEyeOverlay(payload) {
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
+        preload: path.join(__dirname, "preload.cjs"),
       },
     });
     liveEyeWin.setAlwaysOnTop(true, "screen-saver");
@@ -683,31 +697,59 @@ function updateLiveEyeOverlay(payload) {
     liveEyeWin.on("closed", () => {
       liveEyeWin = null;
     });
-    liveEyeWin.webContents.on("will-navigate", (e, url) => {
-      if (url === "jarvis://focus-main") {
-        e.preventDefault();
-        if (mainWin && !mainWin.isDestroyed()) {
-          if (popoutMode) exitPopout();
-          if (mainWin.isMinimized()) mainWin.restore();
-          mainWin.show();
-          mainWin.focus();
-        }
-      }
-    });
   }
 
-  const html = `<!doctype html><html><body style="margin:0;background:transparent;overflow:hidden;display:grid;place-items:center;height:100vh;user-select:none;-webkit-app-region:drag;">
-  <div onclick="location.href='jarvis://focus-main'" title="J.A.R.V.I.S. Live — click to open" style="-webkit-app-region:no-drag;cursor:pointer;width:88px;height:88px;border-radius:9999px;background:radial-gradient(circle at 30% 30%,rgba(15,23,42,.96),rgba(2,6,23,.98));border:2px solid ${accent};box-shadow:0 0 24px ${accent}66,inset 0 0 18px ${accent}33;display:grid;place-items:center;position:relative;">
-    <svg width="56" height="32" viewBox="0 0 56 32" fill="none" style="transform:scaleY(${eyeScaleY});transition:transform .16s ease;">
+  const html = `<!doctype html><html><body style="margin:0;background:transparent;overflow:hidden;display:grid;place-items:center;height:100vh;user-select:none;">
+  <div id="eye-orb" title="Drag to move · Click to open J.A.R.V.I.S." style="cursor:grab;width:88px;height:88px;border-radius:9999px;background:radial-gradient(circle at 30% 30%,rgba(15,23,42,.96),rgba(2,6,23,.98));border:2px solid ${accent};box-shadow:0 0 24px ${accent}66,inset 0 0 18px ${accent}33;display:grid;place-items:center;position:relative;">
+    <svg width="56" height="32" viewBox="0 0 56 32" fill="none" style="pointer-events:none;transform:scaleY(${eyeScaleY});transition:transform .16s ease;">
       <rect x="6" y="7" width="16" height="18" rx="8" fill="${accent}" style="filter:drop-shadow(0 0 8px ${accent})"/>
       <rect x="34" y="7" width="16" height="18" rx="8" fill="${accent}" style="filter:drop-shadow(0 0 8px ${accent})"/>
       <circle cx="14" cy="14" r="3" fill="#ecfeff" opacity="0.9"/>
       <circle cx="42" cy="14" r="3" fill="#ecfeff" opacity="0.9"/>
     </svg>
-    <span style="position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:9999px;background:${muted ? "#f59e0b" : "#34d399"};box-shadow:0 0 8px ${muted ? "#f59e0b" : "#34d399"};"></span>
-  </div></body></html>`;
+    <span style="pointer-events:none;position:absolute;top:7px;right:7px;width:9px;height:9px;border-radius:9999px;background:${muted ? "#f59e0b" : "#34d399"};box-shadow:0 0 8px ${muted ? "#f59e0b" : "#34d399"};"></span>
+  </div>
+  <script>
+    const orb = document.getElementById('eye-orb');
+    let dragging = false, moved = false, lastX = 0, lastY = 0;
+    orb.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = false; lastX = e.screenX; lastY = e.screenY;
+      orb.style.cursor = 'grabbing';
+      orb.setPointerCapture(e.pointerId);
+    });
+    orb.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.screenX - lastX, dy = e.screenY - lastY;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+        lastX = e.screenX; lastY = e.screenY;
+        window.jarvisDesktop?.moveLiveEye?.(dx, dy);
+      }
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      orb.style.cursor = 'grab';
+      if (!moved) window.jarvisDesktop?.focusMain?.();
+    };
+    orb.addEventListener('pointerup', endDrag);
+    orb.addEventListener('pointercancel', endDrag);
+  </script></body></html>`;
   void liveEyeWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 }
+
+ipcMain.on("move-live-eye", (_e, dx, dy) => {
+  if (!liveEyeWin || liveEyeWin.isDestroyed()) return;
+  const [x, y] = liveEyeWin.getPosition();
+  liveEyeWin.setPosition(Math.round(x + Number(dx || 0)), Math.round(y + Number(dy || 0)));
+});
+ipcMain.on("focus-main", () => {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (popoutMode) exitPopout();
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+});
 
 ipcMain.on("live-mini", (_e, on) => {
   if (on) enterLiveOrb(false);

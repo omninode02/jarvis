@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   isDesktop: true,
   setLiveMini: (on) => ipcRenderer.send("live-mini", !!on),
   setLiveEyeOverlay: (payload) => ipcRenderer.send("live-eye-overlay", payload),
+  moveLiveEye: (dx, dy) => ipcRenderer.send("move-live-eye", Number(dx) || 0, Number(dy) || 0),
+  focusMain: () => ipcRenderer.send("focus-main"),
   setPopout: (on) => ipcRenderer.send("popout-mode", !!on),
   hideToTray: () => ipcRenderer.send("hide-to-tray"),
   quitApp: () => ipcRenderer.send("quit-app"),
