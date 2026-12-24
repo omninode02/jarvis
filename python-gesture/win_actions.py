@@ -11,8 +11,17 @@ SM_CXSCREEN = 0
 SM_CYSCREEN = 1
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
 MOUSEEVENTF_WHEEL = 0x0800
 KEYEVENTF_KEYUP = 0x0002
+VK_SHIFT = 0x10
+VK_MENU = 0x12
+VK_TAB = 0x09
+VK_LWIN = 0x5B
+VK_D = 0x44
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
 VK_MEDIA_PLAY_PAUSE = 0xB3
 WM_CLOSE = 0x0010
 
@@ -42,6 +51,39 @@ def left_click() -> None:
     """Triggers a left mouse click at the current cursor position."""
     user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
+def right_click() -> None:
+    """Triggers a right mouse click at the current cursor position."""
+    user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+    user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+
+
+def volume_step(up: bool) -> None:
+    """Adjusts Windows master volume one step up or down."""
+    vk = VK_VOLUME_UP if up else VK_VOLUME_DOWN
+    user32.keybd_event(vk, 0, 0, 0)
+    user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+
+
+def switch_window(forward: bool = True) -> None:
+    """Switches between open Windows apps using Alt+Tab or Alt+Shift+Tab."""
+    user32.keybd_event(VK_MENU, 0, 0, 0)
+    if not forward:
+        user32.keybd_event(VK_SHIFT, 0, 0, 0)
+    user32.keybd_event(VK_TAB, 0, 0, 0)
+    user32.keybd_event(VK_TAB, 0, KEYEVENTF_KEYUP, 0)
+    if not forward:
+        user32.keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0)
+    user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+
+
+def toggle_desktop() -> None:
+    """Minimizes or restores all open windows via Win+D."""
+    user32.keybd_event(VK_LWIN, 0, 0, 0)
+    user32.keybd_event(VK_D, 0, 0, 0)
+    user32.keybd_event(VK_D, 0, KEYEVENTF_KEYUP, 0)
+    user32.keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0)
 
 
 def scroll_vertical(delta_norm: float, sensitivity: float = 2800.0) -> int:

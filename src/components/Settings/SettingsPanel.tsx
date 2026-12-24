@@ -495,54 +495,57 @@ export function SettingsPanel({
                     onCheckedChange={(v) => update("startupSound", v)}
                   />
                 </div>
-                <div className="space-y-3 rounded-xl border border-border bg-white/[0.02] p-3.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-medium">Camera Hand Gestures (Python)</p>
-                      <p className="text-[0.65rem] text-muted-foreground">
-                        {isDesktop
-                          ? `Background MediaPipe tracking · Camera permission: ${gesturePermission}`
-                          : "Available in the J.A.R.V.I.S. Windows desktop app (Electron + Python sidecar)."}
-                      </p>
+                {isDesktop && (
+                  <div className="space-y-3 rounded-xl border border-border bg-white/[0.02] p-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-medium">Camera Hand Gestures (Python)</p>
+                        <p className="text-[0.65rem] text-muted-foreground">
+                          Background MediaPipe tracking · Camera permission: {gesturePermission}
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Camera hand gestures"
+                        checked={gestureActive}
+                        onCheckedChange={() => onToggleGesture?.()}
+                      />
                     </div>
-                    <Switch
-                      aria-label="Camera hand gestures"
-                      checked={gestureActive}
-                      disabled={!isDesktop}
-                      onCheckedChange={() => onToggleGesture?.()}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm">Read Out Gestures Aloud</p>
-                      <p className="text-[0.65rem] text-muted-foreground">
-                        Speaks detected hand gestures in background mode using Windows TTS.
-                      </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm">Read Out Gestures Aloud</p>
+                        <p className="text-[0.65rem] text-muted-foreground">
+                          Speaks detected hand gestures in background mode using Windows TTS.
+                        </p>
+                      </div>
+                      <Switch
+                        aria-label="Read out gestures aloud"
+                        checked={settings.gestureSpeech}
+                        onCheckedChange={(v) => update("gestureSpeech", v)}
+                      />
                     </div>
-                    <Switch
-                      aria-label="Read out gestures aloud"
-                      checked={settings.gestureSpeech}
-                      onCheckedChange={(v) => update("gestureSpeech", v)}
-                    />
+                    {onRequestCameraPermission && (
+                      <button
+                        type="button"
+                        onClick={onRequestCameraPermission}
+                        className="rounded-lg border border-border bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:text-foreground"
+                      >
+                        Ask Camera Permission Again
+                      </button>
+                    )}
+                    <ul className="grid grid-cols-1 gap-1 pt-1 text-[0.65rem] text-muted-foreground sm:grid-cols-2">
+                      <li>• Index finger: Move cursor</li>
+                      <li>• Quick pinch (index + thumb): Left click</li>
+                      <li>• Hold pinch (~0.85s): Close active window</li>
+                      <li>• Two fingers (index + middle): Scroll</li>
+                      <li>• Three fingers: Right click</li>
+                      <li>• Four fingers (swipe L/R): Switch window (Alt+Tab)</li>
+                      <li>• Four fingers (move U/D): Volume Up / Down</li>
+                      <li>• Thumb + pinky (Shaka): Show / Hide Desktop</li>
+                      <li>• Open palm: Wake J.A.R.V.I.S. voice</li>
+                      <li>• Closed fist: Media Play / Pause</li>
+                    </ul>
                   </div>
-                  {isDesktop && onRequestCameraPermission && (
-                    <button
-                      type="button"
-                      onClick={onRequestCameraPermission}
-                      className="rounded-lg border border-border bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:text-foreground"
-                    >
-                      Ask Camera Permission Again
-                    </button>
-                  )}
-                  <ul className="grid grid-cols-1 gap-1 pt-1 text-[0.65rem] text-muted-foreground sm:grid-cols-2">
-                    <li>• Index finger: Move cursor</li>
-                    <li>• Quick pinch (index + thumb): Left click</li>
-                    <li>• Hold pinch (~0.85s): Close active window</li>
-                    <li>• Two fingers (index + middle): Scroll</li>
-                    <li>• Open palm: Wake J.A.R.V.I.S. voice</li>
-                    <li>• Closed fist: Media Play / Pause</li>
-                  </ul>
-                </div>
+                )}
                 <div className="space-y-2 rounded-xl border border-border bg-white/[0.02] p-3.5">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-medium">Local Windows App &amp; OS Control</p>

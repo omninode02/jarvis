@@ -139,6 +139,43 @@ class GestureDetectorTests(unittest.TestCase):
         fired = machine.update(fist, 1.45)
         self.assertEqual([e.action for e in fired], ["media_play_pause"])
 
+    def test_three_fingers_triggers_right_click(self) -> None:
+        machine = GestureStateMachine(GestureConfig(right_click_hold_s=0.35))
+        three = make_hand(index_open=True, middle_open=True, ring_open=True)
+        posture, _ = classify_posture(three)
+        self.assertEqual(posture, "three")
+        self.assertEqual(machine.update(three, 1.0), [])
+        fired = machine.update(three, 1.40)
+        self.assertEqual([e.action for e in fired], ["right_click"])
+
+    def test_shaka_toggles_desktop(self) -> None:
+        machine = GestureStateMachine(GestureConfig(shaka_hold_s=0.4))
+        shaka = make_hand(thumb_open=True, pinky_open=True)
+        posture, _ = classify_posture(shaka)
+        self.assertEqual(posture, "shaka")
+        self.assertEqual(machine.update(shaka, 1.0), [])
+        fired = machine.update(shaka, 1.45)
+        self.assertEqual([e.action for e in fired], ["toggle_desktop"])
+
+    def test_four_fingers_controls_volume_and_window_switch(self) -> None:
+        machine = GestureStateMachine(GestureConfig(switch_swipe_threshold=0.14))
+        four = make_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True)
+        posture, _ = classify_posture(four)
+        self.assertEqual(posture, "four")
+        self.assertEqual(machine.update(four, 1.0), [])
+
+        # Move hand upward -> volume_up
+        four_up = make_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True)
+        four_up[9] = Point(0.50, 0.54)
+        ev_vol = machine.update(four_up, 1.3)
+        self.assertEqual([e.action for e in ev_vol], ["volume_up"])
+
+        # Swipe right (lower raw X because camera is mirrored) -> switch_window_next
+        four_swipe = make_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True)
+        four_swipe[9] = Point(0.32, 0.54)
+        ev_sw = machine.update(four_swipe, 1.6)
+        self.assertEqual([e.action for e in ev_sw], ["switch_window_next"])
+
 
 if __name__ == "__main__":
     unittest.main()

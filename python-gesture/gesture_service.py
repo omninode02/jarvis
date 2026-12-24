@@ -89,11 +89,23 @@ def dispatch_action(
             detail["cursor"] = [px, py]
         elif event.action == "click":
             win_actions.left_click()
+        elif event.action == "right_click":
+            win_actions.right_click()
         elif event.action == "scroll" and event.delta_y is not None:
             wheel = win_actions.scroll_vertical(event.delta_y)
             detail["wheel"] = wheel
         elif event.action == "media_play_pause":
             win_actions.media_play_pause()
+        elif event.action == "volume_up":
+            win_actions.volume_step(True)
+        elif event.action == "volume_down":
+            win_actions.volume_step(False)
+        elif event.action == "switch_window_next":
+            win_actions.switch_window(True)
+        elif event.action == "switch_window_prev":
+            win_actions.switch_window(False)
+        elif event.action == "toggle_desktop":
+            win_actions.toggle_desktop()
         elif event.action == "close_window":
             closed, target = win_actions.close_active_window()
             detail["closed"] = closed

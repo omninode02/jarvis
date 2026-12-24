@@ -46,6 +46,13 @@ PALM_HOLD_S = 0.55
 PALM_COOLDOWN_S = 2.50
 FIST_HOLD_S = 0.45
 FIST_COOLDOWN_S = 1.60
+RIGHT_CLICK_HOLD_S = 0.40
+RIGHT_CLICK_COOLDOWN_S = 1.10
+SHAKA_HOLD_S = 0.45
+SHAKA_COOLDOWN_S = 2.00
+VOLUME_STEP_COOLDOWN_S = 0.25
+SWITCH_SWIPE_THRESHOLD = 0.14
+SWITCH_COOLDOWN_S = 1.20
 POSTURE_SPEECH_COOLDOWN_S = 3.50
 
 
@@ -74,6 +81,13 @@ class GestureConfig:
     palm_cooldown_s: float = PALM_COOLDOWN_S
     fist_hold_s: float = FIST_HOLD_S
     fist_cooldown_s: float = FIST_COOLDOWN_S
+    right_click_hold_s: float = RIGHT_CLICK_HOLD_S
+    right_click_cooldown_s: float = RIGHT_CLICK_COOLDOWN_S
+    shaka_hold_s: float = SHAKA_HOLD_S
+    shaka_cooldown_s: float = SHAKA_COOLDOWN_S
+    volume_step_cooldown_s: float = VOLUME_STEP_COOLDOWN_S
+    switch_swipe_threshold: float = SWITCH_SWIPE_THRESHOLD
+    switch_cooldown_s: float = SWITCH_COOLDOWN_S
     posture_speech_cooldown_s: float = POSTURE_SPEECH_COOLDOWN_S
     cursor_smoothing: float = 0.35
     active_margin: float = 0.14
@@ -137,6 +151,15 @@ def classify_posture(
     if index_open and middle_open and ring_open and pinky_open and thumb_open:
         return ("palm", pinch_ratio)
 
+    if index_open and middle_open and ring_open and pinky_open and not thumb_open:
+        return ("four", pinch_ratio)
+
+    if index_open and middle_open and ring_open and not pinky_open:
+        return ("three", pinch_ratio)
+
+    if thumb_open and pinky_open and not index_open and not middle_open and not ring_open:
+        return ("shaka", pinch_ratio)
+
     if all_four_curled and not thumb_open:
         return ("fist", pinch_ratio)
 
@@ -171,6 +194,19 @@ class GestureStateMachine:
         self._fist_fired = False
         self._fist_cooldown_until = 0.0
 
+        self._three_start: float | None = None
+        self._three_fired = False
+        self._three_cooldown_until = 0.0
+
+        self._shaka_start: float | None = None
+        self._shaka_fired = False
+        self._shaka_cooldown_until = 0.0
+
+        self._four_anchor_x: float | None = None
+        self._four_prev_y: float | None = None
+        self._volume_cooldown_until = 0.0
+        self._switch_cooldown_until = 0.0
+
         self._cursor_x: float | None = None
         self._cursor_y: float | None = None
         self._prev_scroll_y: float | None = None
@@ -185,6 +221,12 @@ class GestureStateMachine:
         self._palm_fired = False
         self._fist_start = None
         self._fist_fired = False
+        self._three_start = None
+        self._three_fired = False
+        self._shaka_start = None
+        self._shaka_fired = False
+        self._four_anchor_x = None
+        self._four_prev_y = None
         self._prev_scroll_y = None
         self._last_posture = "none"
 
@@ -225,6 +267,15 @@ class GestureStateMachine:
         if posture != "fist":
             self._fist_start = None
             self._fist_fired = False
+        if posture != "three":
+            self._three_start = None
+            self._three_fired = False
+        if posture != "shaka":
+            self._shaka_start = None
+            self._shaka_fired = False
+        if posture != "four":
+            self._four_anchor_x = None
+            self._four_prev_y = None
         if posture != "scroll":
             self._prev_scroll_y = None
 
@@ -334,6 +385,77 @@ class GestureStateMachine:
                         action="media_play_pause",
                         label="Closed Fist · Play / Pause",
                         speech="Closed fist, play pause",
+                    )
+                )
+        elif posture == "three":
+            if self._three_start is None:
+                self._three_start = now
+                self._three_fired = False
+            elif (
+                not self._three_fired
+                and (now - self._three_start) >= self.config.right_click_hold_s
+                and now >= self._three_cooldown_until
+            ):
+                self._three_fired = True
+                self._three_cooldown_until = now + self.config.right_click_cooldown_s
+                events.append(
+                    GestureEvent(
+                        action="right_click",
+                        label="Three Fingers · Right Click",
+                        speech="Right click",
+                    )
+                )
+        elif posture == "shaka":
+            if self._shaka_start is None:
+                self._shaka_start = now
+                self._shaka_fired = False
+            elif (
+                not self._shaka_fired
+                and (now - self._shaka_start) >= self.config.shaka_hold_s
+                and now >= self._shaka_cooldown_until
+            ):
+                self._shaka_fired = True
+                self._shaka_cooldown_until = now + self.config.shaka_cooldown_s
+                events.append(
+                    GestureEvent(
+                        action="toggle_desktop",
+                        label="Thumb + Pinky · Show Desktop",
+                        speech="Toggling desktop",
+                    )
+                )
+        elif posture == "four":
+            mirrored_x = 1.0 - landmarks[MIDDLE_MCP].x
+            mid_y = landmarks[MIDDLE_MCP].y
+            if self._four_anchor_x is None:
+                self._four_anchor_x = mirrored_x
+            if self._four_prev_y is None:
+                self._four_prev_y = mid_y
+
+            dx = mirrored_x - self._four_anchor_x
+            dy = self._four_prev_y - mid_y
+            self._four_prev_y = mid_y
+
+            if abs(dx) >= self.config.switch_swipe_threshold and now >= self._switch_cooldown_until:
+                self._switch_cooldown_until = now + self.config.switch_cooldown_s
+                self._four_anchor_x = mirrored_x
+                forward = dx > 0
+                events.append(
+                    GestureEvent(
+                        action="switch_window_next" if forward else "switch_window_prev",
+                        label="Four-Finger Swipe · Switch App",
+                        speech="Next window" if forward else "Previous window",
+                    )
+                )
+            elif abs(dy) >= 0.035 and now >= self._volume_cooldown_until:
+                self._volume_cooldown_until = now + self.config.volume_step_cooldown_s
+                up = dy > 0
+                events.append(
+                    GestureEvent(
+                        action="volume_up" if up else "volume_down",
+                        label="Four Fingers · Volume Up" if up else "Four Fingers · Volume Down",
+                        speech="Volume up" if up and self._should_speak_posture("volume", now) else (
+                            "Volume down" if not up and self._should_speak_posture("volume", now) else None
+                        ),
                     )
                 )
 
