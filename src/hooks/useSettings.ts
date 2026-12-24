@@ -31,6 +31,12 @@ export type AssistantSettings = {
   persona: string;
   /** Selected prompt persona preset id ("concise" | "coderx" | "day-to-day" | "writer" | "custom"). */
   personaPreset: string;
+  /** Primary AI execution mode: "local" (Ollama on Desktop, zero credits) or "cloud" (Gemini / cloud chain). */
+  aiMode: "local" | "cloud";
+  /** Local Ollama HTTP base URL (Desktop only). */
+  ollamaUrl: string;
+  /** Local Ollama model tag (Desktop only). */
+  ollamaModel: string;
   /** Comma-separated AI provider priority; empty = follow the server default. */
   providerOrder: string;
   /** Optional per-provider LLM API keys saved locally in browser storage. */
@@ -145,6 +151,9 @@ const DEFAULTS: AssistantSettings = {
 
   persona: "",
   personaPreset: "concise",
+  aiMode: "local",
+  ollamaUrl: "http://localhost:11434",
+  ollamaModel: "llama3.2:1b",
   providerOrder: "",
   apiKeys: {},
   providerModels: {},

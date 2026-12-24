@@ -214,6 +214,13 @@ export function SettingsPanel({
                   onSearchKeyChange={(key) => update("searchApiKey", key)}
                   lastProvider={lastProvider}
                   onOpenGuide={onOpenApiKeyGuide}
+                  aiMode={settings.aiMode}
+                  onAiModeChange={(mode) => update("aiMode", mode)}
+                  ollamaUrl={settings.ollamaUrl}
+                  onOllamaUrlChange={(url) => update("ollamaUrl", url)}
+                  ollamaModel={settings.ollamaModel}
+                  onOllamaModelChange={(model) => update("ollamaModel", model)}
+                  isDesktop={isDesktop}
                 />
               </TabsContent>
 

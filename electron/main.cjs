@@ -16,6 +16,12 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { executeLocalAction, listLocalControlCapabilities } = require("./local-control.cjs");
+const {
+  checkOllamaStatus,
+  pullOllamaModel,
+  streamOllamaChat,
+  abortOllamaChat,
+} = require("./ollama.cjs");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
 // (all server-backed) keep working and the desktop app is never stale.
@@ -785,6 +791,22 @@ ipcMain.handle("run-local-action", (_e, payload) =>
   executeLocalAction(payload, { app, shell, dialog, getMainWindow: () => mainWin }),
 );
 ipcMain.handle("get-local-capabilities", () => listLocalControlCapabilities());
+ipcMain.handle("ollama-status", (_e, opts) => checkOllamaStatus(opts || {}));
+ipcMain.handle("ollama-pull-model", (event, opts) =>
+  pullOllamaModel(opts || {}, (progress) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send("ollama-pull-progress", progress);
+    }
+  }),
+);
+ipcMain.handle("ollama-chat-start", (event, payload) =>
+  streamOllamaChat(payload, (evt) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send("ollama-chat-event", evt);
+    }
+  }),
+);
+ipcMain.on("ollama-chat-abort", (_e, requestId) => abortOllamaChat(requestId));
 
 app.whenReady().then(() => {
   createWindow();

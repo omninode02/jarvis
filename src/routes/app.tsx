@@ -78,6 +78,27 @@ type GestureBridgeEvent = {
   window?: string;
 };
 
+type OllamaStatusResult = {
+  running: boolean;
+  installed: boolean;
+  baseUrl: string;
+  model: string;
+  modelAvailable: boolean;
+  models: Array<{ name: string; size: number }>;
+  error?: string;
+};
+
+type OllamaChatEvent = {
+  requestId: string;
+  type: "delta" | "done" | "error";
+  delta?: string;
+  error?: string;
+  model?: string;
+  durationMs?: number;
+  evalCount?: number;
+  aborted?: boolean;
+};
+
 type DesktopBridge = {
   isDesktop?: boolean;
   setLiveMini?: (on: boolean) => void;
@@ -92,6 +113,21 @@ type DesktopBridge = {
   setGestureSpeech?: (on: boolean) => void;
   getGestureStatus?: () => Promise<GestureBridgeStatus>;
   runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
+  ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
+  ollamaPullModel?: (opts?: {
+    baseUrl?: string;
+    model?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  ollamaChatStart?: (payload: {
+    requestId: string;
+    baseUrl?: string;
+    model?: string;
+    system?: string;
+    messages: Array<{ role: string; content: string }>;
+    temperature?: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  ollamaChatAbort?: (requestId: string) => void;
+  onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
   onPopoutChange?: (cb: (on: boolean) => void) => () => void;
@@ -684,57 +720,6 @@ function Index() {
             ? settings.persona
             : activePreset?.prompt || settings.persona;
 
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: history,
-            assistantName: settings.assistantName,
-            userName: settings.userName,
-            persona: effectivePersona || undefined,
-            personaPreset: settings.personaPreset,
-            facts: isEco
-              ? memory.facts.slice(-5).map((f) => f.text)
-              : memory.facts.map((f) => f.text),
-            providerOrder: settings.providerOrder || undefined,
-            apiKeys: settings.apiKeys,
-            providerModels: settings.providerModels,
-            webSearch: settings.webSearchEnabled,
-            searchApiKey: settings.searchApiKey || undefined,
-          }),
-        });
-
-        if (!res.ok || !res.body) {
-          const detail = await res.text().catch(() => "");
-          let message = `Neural link failed [${res.status}]`;
-          try {
-            message = (JSON.parse(detail) as { error?: string }).error ?? message;
-          } catch {
-            /* keep default */
-          }
-          throw new Error(message);
-        }
-
-        const answeredBy = res.headers.get("X-AI-Provider");
-        const answeredModel = res.headers.get("X-AI-Model");
-        const answeredSearch = res.headers.get("X-AI-Search");
-        if (answeredBy) setLastProvider(answeredBy);
-        if (answeredModel) {
-          setStats((s) => ({ ...s, model: answeredModel }));
-        }
-        if (answeredSearch) {
-          searchLabel = `Grounded (${answeredSearch})`;
-        }
-
-        setMessages((m) => [
-          ...m,
-          { id: assistantId, role: "assistant", content: "", at: Date.now() },
-        ]);
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
         let flushTimer: number | null = null;
         const flushMessage = () => {
           flushTimer = null;
@@ -775,90 +760,261 @@ function Index() {
         };
 
         let streamError: string | null = null;
-        const processChunk = (chunk: string) => {
-          for (const rawLine of chunk.split(/\r?\n/)) {
-            const line = rawLine.trim();
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
-            try {
-              const evt = JSON.parse(payload) as {
-                type?: string;
-                delta?: string;
-                text?: string;
-                part?: { text?: string };
-                sources?: MessageSource[];
-                provider?: string;
-                ok?: boolean;
-                compiler?: string;
-                diagnostics?: string[];
-                error?: { message?: string };
-                response?: {
-                  output_text?: string;
-                  output?: Array<{ content?: Array<{ text?: string }> }>;
-                  usage?: { total_tokens?: number };
-                };
-              };
-              if (evt.type === "response.error" || evt.type === "error") {
-                streamError = evt.error?.message ?? "Upstream stream error.";
-              }
-              if (evt.type === "response.sources" && Array.isArray(evt.sources)) {
-                const seen = new Set(sources.map((s) => s.url));
-                const added = evt.sources.filter((s) => s?.url && !seen.has(s.url));
-                if (added.length > 0) {
-                  sources = [...sources, ...added];
-                  if (evt.provider) searchLabel = `Grounded (${evt.provider})`;
-                  if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
-                }
-              }
-              if (evt.type === "response.replace_text" && typeof evt.text === "string") {
-                acc = evt.text;
-                spokenUpTo = Math.min(spokenUpTo, acc.length);
-                if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
-              }
-              if (evt.type === "response.verified" && typeof evt.ok === "boolean") {
-                verified = {
-                  ok: evt.ok,
-                  compiler: evt.compiler ?? "gcc",
-                  diagnostics: Array.isArray(evt.diagnostics) ? evt.diagnostics : [],
-                };
-                if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
-              }
-              if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
-              if (evt.type === "response.output_text.done" && !acc && evt.text)
-                applyDelta(evt.text);
-              if (evt.type === "response.content_part.done" && !acc && evt.part?.text) {
-                applyDelta(evt.part.text);
-              }
-              if (evt.type === "response.completed") {
-                const tokens = evt.response?.usage?.total_tokens ?? 0;
-                if (tokens) setStats((s) => ({ ...s, tokens: s.tokens + tokens }));
-                const fallbackText =
-                  evt.response?.output_text ||
-                  evt.response?.output
-                    ?.flatMap((o) => o.content ?? [])
-                    .map((c) => c.text ?? "")
-                    .join("") ||
-                  "";
-                if (!acc && fallbackText) applyDelta(fallbackText);
-              }
-            } catch {
-              /* ignore keep-alive / partial frames */
+        const desktopBridge = getDesktopBridge();
+        const useLocalOllama = Boolean(
+          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !image,
+        );
+
+        if (useLocalOllama && desktopBridge?.ollamaChatStart) {
+          const ollamaUrl = settings.ollamaUrl.trim() || "http://localhost:11434";
+          const ollamaModel = settings.ollamaModel.trim() || "llama3.2:1b";
+
+          if (desktopBridge.ollamaStatus) {
+            const status = await desktopBridge.ollamaStatus({
+              baseUrl: ollamaUrl,
+              model: ollamaModel,
+            });
+            if (!status.running) {
+              toast.error("Ollama is not running locally", {
+                description: status.installed
+                  ? "Start Ollama on Windows or switch to Cloud AI in Settings."
+                  : "Install Ollama for Windows or switch to Cloud AI in Settings.",
+                action: {
+                  label: "AI Settings",
+                  onClick: () => {
+                    setSettingsTab("providers");
+                    setSettingsOpen(true);
+                  },
+                },
+              });
+              throw new Error(
+                status.installed
+                  ? `Local Ollama service is not running at ${ollamaUrl}. Start Ollama (e.g. "ollama serve") or switch to Cloud AI in Settings -> AI & Keys.`
+                  : `Ollama is not installed or not running at ${ollamaUrl}. Install Ollama from ollama.com/download and run "ollama pull ${ollamaModel}", or switch to Cloud AI in Settings -> AI & Keys.`,
+              );
+            }
+            if (!status.modelAvailable) {
+              toast.error(`Model "${ollamaModel}" not found`, {
+                description: "Open Settings -> AI & Keys to pull it with one click.",
+                action: {
+                  label: "Pull Model",
+                  onClick: () => {
+                    setSettingsTab("providers");
+                    setSettingsOpen(true);
+                  },
+                },
+              });
+              throw new Error(
+                `Local model "${ollamaModel}" is missing in Ollama. Open Settings -> AI & Keys to download it, or run: ollama pull ${ollamaModel}`,
+              );
             }
           }
-        };
 
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) {
-            buffer += decoder.decode();
-            if (buffer.trim()) processChunk(buffer);
-            break;
+          setLastProvider("ollama");
+          setStats((s) => ({ ...s, model: ollamaModel }));
+          searchLabel = "Local AI · 0 Credits";
+
+          setMessages((m) => [
+            ...m,
+            { id: assistantId, role: "assistant", content: "", at: Date.now() },
+          ]);
+
+          const factsList = isEco
+            ? memory.facts.slice(-5).map((f) => f.text)
+            : memory.facts.map((f) => f.text);
+          const localSystem = [
+            `You are ${settings.assistantName}, a helpful desktop AI assistant built by ROSHAN, Founder & CEO of INDUS FORGE.`,
+            `Address the user as "${settings.userName}".`,
+            isEco
+              ? "Keep answers ultra-brief (1-2 short sentences)."
+              : "Be concise, clear, and helpful (1-3 sentences unless more detail is requested).",
+            factsList.length ? `Memory: ${factsList.join("; ")}` : "",
+            effectivePersona ? `Style instructions: ${effectivePersona}` : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+          const requestId = crypto.randomUUID();
+          await new Promise<void>((resolve, reject) => {
+            let unsub: (() => void) | undefined;
+            const cleanup = () => {
+              if (unsub) {
+                unsub();
+                unsub = undefined;
+              }
+            };
+            unsub = desktopBridge.onOllamaChatEvent?.((evt) => {
+              if (evt.requestId !== requestId) return;
+              if (evt.type === "delta" && evt.delta) {
+                applyDelta(evt.delta);
+              } else if (evt.type === "done") {
+                if (evt.evalCount) {
+                  setStats((s) => ({ ...s, tokens: s.tokens + (evt.evalCount ?? 0) }));
+                }
+                cleanup();
+                resolve();
+              } else if (evt.type === "error") {
+                cleanup();
+                reject(new Error(evt.error || "Local Ollama request failed."));
+              }
+            });
+
+            void desktopBridge.ollamaChatStart!({
+              requestId,
+              baseUrl: ollamaUrl,
+              model: ollamaModel,
+              system: localSystem,
+              messages: history.map((h) => ({ role: h.role, content: h.content })),
+              temperature: isEco ? 0.3 : 0.6,
+            })
+              .then((res) => {
+                if (res && !res.ok && res.error) {
+                  cleanup();
+                  reject(new Error(res.error));
+                }
+              })
+              .catch((err) => {
+                cleanup();
+                reject(err);
+              });
+          });
+        } else {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messages: history,
+              assistantName: settings.assistantName,
+              userName: settings.userName,
+              persona: effectivePersona || undefined,
+              personaPreset: settings.personaPreset,
+              facts: isEco
+                ? memory.facts.slice(-5).map((f) => f.text)
+                : memory.facts.map((f) => f.text),
+              providerOrder: settings.providerOrder || undefined,
+              apiKeys: settings.apiKeys,
+              providerModels: settings.providerModels,
+              webSearch: settings.webSearchEnabled,
+              searchApiKey: settings.searchApiKey || undefined,
+            }),
+          });
+
+          if (!res.ok || !res.body) {
+            const detail = await res.text().catch(() => "");
+            let message = `Neural link failed [${res.status}]`;
+            try {
+              message = (JSON.parse(detail) as { error?: string }).error ?? message;
+            } catch {
+              /* keep default */
+            }
+            throw new Error(message);
           }
-          buffer += decoder.decode(value, { stream: true });
-          const chunks = buffer.split(/\r?\n\r?\n/);
-          buffer = chunks.pop() ?? "";
-          for (const chunk of chunks) processChunk(chunk);
+
+          const answeredBy = res.headers.get("X-AI-Provider");
+          const answeredModel = res.headers.get("X-AI-Model");
+          const answeredSearch = res.headers.get("X-AI-Search");
+          if (answeredBy) setLastProvider(answeredBy);
+          if (answeredModel) {
+            setStats((s) => ({ ...s, model: answeredModel }));
+          }
+          if (answeredSearch) {
+            searchLabel = `Grounded (${answeredSearch})`;
+          }
+
+          setMessages((m) => [
+            ...m,
+            { id: assistantId, role: "assistant", content: "", at: Date.now() },
+          ]);
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          const processChunk = (chunk: string) => {
+            for (const rawLine of chunk.split(/\r?\n/)) {
+              const line = rawLine.trim();
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") continue;
+              try {
+                const evt = JSON.parse(payload) as {
+                  type?: string;
+                  delta?: string;
+                  text?: string;
+                  part?: { text?: string };
+                  sources?: MessageSource[];
+                  provider?: string;
+                  ok?: boolean;
+                  compiler?: string;
+                  diagnostics?: string[];
+                  error?: { message?: string };
+                  response?: {
+                    output_text?: string;
+                    output?: Array<{ content?: Array<{ text?: string }> }>;
+                    usage?: { total_tokens?: number };
+                  };
+                };
+                if (evt.type === "response.error" || evt.type === "error") {
+                  streamError = evt.error?.message ?? "Upstream stream error.";
+                }
+                if (evt.type === "response.sources" && Array.isArray(evt.sources)) {
+                  const seen = new Set(sources.map((s) => s.url));
+                  const added = evt.sources.filter((s) => s?.url && !seen.has(s.url));
+                  if (added.length > 0) {
+                    sources = [...sources, ...added];
+                    if (evt.provider) searchLabel = `Grounded (${evt.provider})`;
+                    if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+                  }
+                }
+                if (evt.type === "response.replace_text" && typeof evt.text === "string") {
+                  acc = evt.text;
+                  spokenUpTo = Math.min(spokenUpTo, acc.length);
+                  if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+                }
+                if (evt.type === "response.verified" && typeof evt.ok === "boolean") {
+                  verified = {
+                    ok: evt.ok,
+                    compiler: evt.compiler ?? "gcc",
+                    diagnostics: Array.isArray(evt.diagnostics) ? evt.diagnostics : [],
+                  };
+                  if (flushTimer === null) flushTimer = requestAnimationFrame(flushMessage);
+                }
+                if (evt.type === "response.output_text.delta") applyDelta(evt.delta ?? "");
+                if (evt.type === "response.output_text.done" && !acc && evt.text)
+                  applyDelta(evt.text);
+                if (evt.type === "response.content_part.done" && !acc && evt.part?.text) {
+                  applyDelta(evt.part.text);
+                }
+                if (evt.type === "response.completed") {
+                  const tokens = evt.response?.usage?.total_tokens ?? 0;
+                  if (tokens) setStats((s) => ({ ...s, tokens: s.tokens + tokens }));
+                  const fallbackText =
+                    evt.response?.output_text ||
+                    evt.response?.output
+                      ?.flatMap((o) => o.content ?? [])
+                      .map((c) => c.text ?? "")
+                      .join("") ||
+                    "";
+                  if (!acc && fallbackText) applyDelta(fallbackText);
+                }
+              } catch {
+                /* ignore keep-alive / partial frames */
+              }
+            }
+          };
+
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+              buffer += decoder.decode();
+              if (buffer.trim()) processChunk(buffer);
+              break;
+            }
+            buffer += decoder.decode(value, { stream: true });
+            const chunks = buffer.split(/\r?\n\r?\n/);
+            buffer = chunks.pop() ?? "";
+            for (const chunk of chunks) processChunk(chunk);
+          }
         }
 
         if (flushTimer !== null) cancelAnimationFrame(flushTimer);
@@ -1082,6 +1238,7 @@ function Index() {
     if (initialSettingsTab === "providers") return;
     if (apiKeyGuideCheckedRef.current) return;
     apiKeyGuideCheckedRef.current = true;
+    if (isDesktopApp && settings.aiMode === "local") return;
     if (hasPersonalApiKey) return;
     try {
       if (localStorage.getItem(`jarvis.apiKeyGuide.dismissed::${scopeKey}`) === "1") return;
