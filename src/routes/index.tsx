@@ -493,6 +493,12 @@ function LandingPage() {
               Ollama Guide
             </Link>
             <Link
+              to="/gestures-guide"
+              className="font-mono text-xs tracking-wider text-amber-200 uppercase transition hover:text-amber-100"
+            >
+              Gesture Guide
+            </Link>
+            <Link
               to="/app"
               className="font-mono text-xs tracking-wider text-cyan-300 uppercase transition hover:text-cyan-200"
             >

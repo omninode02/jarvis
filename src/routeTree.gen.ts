@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as GesturesGuideRouteImport } from './routes/gestures-guide'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as MobileRouteImport } from './routes/mobile'
 import { Route as OllamaGuideRouteImport } from './routes/ollama-guide'
@@ -36,6 +37,11 @@ const AppRoute = AppRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GesturesGuideRoute = GesturesGuideRouteImport.update({
+  id: '/gestures-guide',
+  path: '/gestures-guide',
   getParentRoute: () => rootRouteImport,
 } as any)
 const McpRoute = McpRouteImport.update({
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
+  '/gestures-guide': typeof GesturesGuideRoute
   '/mcp': typeof McpRoute
   '/mobile': typeof MobileRoute
   '/ollama-guide': typeof OllamaGuideRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
+  '/gestures-guide': typeof GesturesGuideRoute
   '/mcp': typeof McpRoute
   '/mobile': typeof MobileRoute
   '/ollama-guide': typeof OllamaGuideRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/auth': typeof AuthRoute
+  '/gestures-guide': typeof GesturesGuideRoute
   '/mcp': typeof McpRoute
   '/mobile': typeof MobileRoute
   '/ollama-guide': typeof OllamaGuideRoute
@@ -142,6 +151,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/auth'
+    | '/gestures-guide'
     | '/mcp'
     | '/mobile'
     | '/ollama-guide'
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/auth'
+    | '/gestures-guide'
     | '/mcp'
     | '/mobile'
     | '/ollama-guide'
@@ -172,6 +183,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/auth'
+    | '/gestures-guide'
     | '/mcp'
     | '/mobile'
     | '/ollama-guide'
@@ -188,6 +200,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRoute
   AuthRoute: typeof AuthRoute
+  GesturesGuideRoute: typeof GesturesGuideRoute
   McpRoute: typeof McpRoute
   MobileRoute: typeof MobileRoute
   OllamaGuideRoute: typeof OllamaGuideRoute
@@ -221,6 +234,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gestures-guide': {
+      id: '/gestures-guide'
+      path: '/gestures-guide'
+      fullPath: '/gestures-guide'
+      preLoaderRoute: typeof GesturesGuideRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mcp': {
@@ -300,6 +320,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRoute,
   AuthRoute: AuthRoute,
+  GesturesGuideRoute: GesturesGuideRoute,
   McpRoute: McpRoute,
   MobileRoute: MobileRoute,
   OllamaGuideRoute: OllamaGuideRoute,

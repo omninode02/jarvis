@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -524,13 +525,22 @@ export function SettingsPanel({
                       />
                     </div>
                     {onRequestCameraPermission && (
-                      <button
-                        type="button"
-                        onClick={onRequestCameraPermission}
-                        className="rounded-lg border border-border bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:text-foreground"
-                      >
-                        Ask Camera Permission Again
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={onRequestCameraPermission}
+                          className="rounded-lg border border-border bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:text-foreground"
+                        >
+                          Ask Camera Permission Again
+                        </button>
+                        <Link
+                          to="/gestures-guide"
+                          onClick={() => onOpenChange(false)}
+                          className="rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400/20"
+                        >
+                          Open Gesture Guide
+                        </Link>
+                      </div>
                     )}
                     <ul className="grid grid-cols-1 gap-1 pt-1 text-[0.65rem] text-muted-foreground sm:grid-cols-2">
                       <li>• Index finger: Move cursor</li>
