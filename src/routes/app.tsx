@@ -1654,15 +1654,13 @@ function Index() {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              {!hasPersonalApiKey && (
-                <button
-                  type="button"
-                  onClick={() => setApiKeyGuideOpen(true)}
-                  className="rounded-md border border-[color:var(--neon)]/40 bg-[color:var(--neon)]/15 px-2 py-0.5 font-mono text-[0.65rem] text-foreground transition hover:border-[color:var(--neon)]/70"
-                >
-                  Setup API Key
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setApiKeyGuideOpen(true)}
+                className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[0.65rem] text-cyan-200 transition hover:border-cyan-400/70"
+              >
+                {settings.aiMode === "local" ? "Ollama Guide" : "Setup API Key"}
+              </button>
               {signedIn ? (
                 <button
                   type="button"

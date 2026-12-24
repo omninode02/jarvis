@@ -472,6 +472,12 @@ function LandingPage() {
               Download
             </a>
             <Link
+              to="/ollama-guide"
+              className="font-mono text-xs tracking-wider text-emerald-300 uppercase transition hover:text-emerald-200"
+            >
+              Ollama Guide
+            </Link>
+            <Link
               to="/app"
               className="font-mono text-xs tracking-wider text-cyan-300 uppercase transition hover:text-cyan-200"
             >

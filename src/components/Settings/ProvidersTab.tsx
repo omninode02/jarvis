@@ -464,9 +464,9 @@ export function ProvidersTab({
               <button
                 type="button"
                 onClick={onOpenGuide}
-                className="rounded-lg border border-[color:var(--neon)]/35 bg-[color:var(--neon)]/10 px-2 py-0.5 text-[0.65rem] font-medium text-foreground transition hover:border-[color:var(--neon)]/70"
+                className="rounded-lg border border-cyan-400/40 bg-cyan-400/15 px-2.5 py-0.5 text-[0.65rem] font-medium text-cyan-200 transition hover:border-cyan-400/70"
               >
-                Setup Guide
+                Ollama &amp; AI Guide
               </button>
             )}
             <span className="text-[0.65rem] text-muted-foreground">
