@@ -22,8 +22,12 @@ export const askAssistant = createServerFn({ method: "POST" })
       }
     }
 
-    const key = process.env["LOVABLE_API_KEY"];
-    if (!key) throw new Error("Missing LOVABLE_API_KEY");
+    const openaiKey = process.env["OPENAI_API_KEY"]?.trim();
+    const geminiKey =
+      process.env["GEMINI_API_KEY"]?.trim() || process.env["GOOGLE_AI_API_KEY"]?.trim();
+    if (!openaiKey && !geminiKey) {
+      throw new Error("Missing OPENAI_API_KEY or GEMINI_API_KEY");
+    }
 
     const system = [
       `You are ${data.assistantName}, a premium desktop AI operating-system companion built by ROSHAN, Founder & CEO of INDUS FORGE.`,
@@ -38,46 +42,85 @@ export const askAssistant = createServerFn({ method: "POST" })
     ].join(" ");
 
     const started = Date.now();
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Lovable-API-Key": key,
+    if (openaiKey) {
+      const res = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${openaiKey}`,
+        },
+        body: JSON.stringify({
+          model: process.env["OPENAI_MODEL"]?.trim() || "gpt-4.1-mini",
+          input: [
+            { role: "system", content: system },
+            ...data.messages.map((m) => ({ role: m.role, content: m.content })),
+          ],
+        }),
+      });
+
+      if (!res.ok) {
+        const body = await res.text();
+        if (res.status === 429) throw new Error("Rate limit reached. Please retry shortly.");
+        if (res.status === 402) throw new Error("AI credits exhausted. Please add credits.");
+        throw new Error(`AI request failed [${res.status}]: ${body}`);
+      }
+
+      const json = (await res.json()) as {
+        output_text?: string;
+        output?: Array<{ content?: Array<{ text?: string; type?: string }> }>;
+        usage?: { total_tokens?: number };
+      };
+
+      const text =
+        json.output_text ??
+        json.output
+          ?.flatMap((o) => o.content ?? [])
+          .filter((c) => typeof c.text === "string")
+          .map((c) => c.text)
+          .join("") ??
+        "";
+
+      return {
+        text: text.trim() || "No response received.",
+        latencyMs: Date.now() - started,
+        tokens: json.usage?.total_tokens ?? 0,
+      };
+    }
+
+    const geminiModel = process.env["GEMINI_MODEL"]?.trim() || "gemini-3.5-flash-lite";
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": geminiKey!,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: data.messages.map((m) => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: m.content }],
+          })),
+        }),
       },
-      body: JSON.stringify({
-        model: "openai/gpt-5.6-sol",
-        input: [
-          { role: "system", content: system },
-          ...data.messages.map((m) => ({ role: m.role, content: m.content })),
-        ],
-      }),
-    });
+    );
 
     if (!res.ok) {
       const body = await res.text();
       if (res.status === 429) throw new Error("Rate limit reached. Please retry shortly.");
-      if (res.status === 402) throw new Error("AI credits exhausted. Please add credits.");
       throw new Error(`AI request failed [${res.status}]: ${body}`);
     }
 
     const json = (await res.json()) as {
-      output_text?: string;
-      output?: Array<{ content?: Array<{ text?: string; type?: string }> }>;
-      usage?: { total_tokens?: number };
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      usageMetadata?: { totalTokenCount?: number };
     };
-
-    const text =
-      json.output_text ??
-      json.output
-        ?.flatMap((o) => o.content ?? [])
-        .filter((c) => typeof c.text === "string")
-        .map((c) => c.text)
-        .join("") ??
-      "";
+    const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
 
     return {
       text: text.trim() || "No response received.",
       latencyMs: Date.now() - started,
-      tokens: json.usage?.total_tokens ?? 0,
+      tokens: json.usageMetadata?.totalTokenCount ?? 0,
     };
   });

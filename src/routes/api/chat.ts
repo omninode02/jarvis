@@ -10,7 +10,7 @@ type Body = {
   persona?: string;
   personaPreset?: string;
   facts?: string[];
-  /** In-app override for AI_PROVIDER_ORDER, e.g. "lovable,gemini,groq". */
+  /** In-app override for AI_PROVIDER_ORDER, e.g. "openai,gemini,groq". */
   providerOrder?: string;
   /** Optional per-provider API keys supplied from Settings -> AI. */
   apiKeys?: Record<string, string>;
@@ -334,7 +334,7 @@ export const Route = createFileRoute("/api/chat")({
         if (!payload.provider || !isProviderId(payload.provider)) {
           return Response.json({ ok: false, message: "Unknown provider" }, { status: 400 });
         }
-        const res = await testProviderKey(payload.provider, payload.apiKey, payload.model);
+        const res = await testProviderKey(payload.provider, payload.apiKey);
         return Response.json(res, { headers: { "Cache-Control": "no-store" } });
       },
     },

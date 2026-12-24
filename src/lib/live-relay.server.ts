@@ -12,11 +12,11 @@ export type LiveConfig = {
   openingInstructions?: string;
 };
 
-// Fill from co-loaded knowledge: the gateway URL, the Live model and the resolved chat model.
+// Gateway URL, Live model, and resolved chat model (OpenAI by default).
 const liveSettings = {
-  baseURL: "https://ai.gateway.lovable.dev/v1",
-  liveModel: "openai/gpt-live-1",
-  backendModel: "openai/gpt-6-astra",
+  baseURL: process.env["AI_GATEWAY_URL"]?.trim() || "https://api.openai.com/v1",
+  liveModel: process.env["LIVE_MODEL"]?.trim() || "gpt-4o-realtime-preview",
+  backendModel: process.env["OPENAI_MODEL"]?.trim() || "gpt-4.1-mini",
   openingInstructions:
     "Greet the user briefly as JARVIS, addressing them as sir, and ask how you can help.",
 };
@@ -61,7 +61,7 @@ type ProviderEvent = {
 export function getLiveConfig(): LiveConfig {
   const config: LiveConfig = {
     ...liveSettings,
-    key: process.env["LOVABLE_API_KEY"] ?? "",
+    key: process.env["OPENAI_API_KEY"] ?? "",
   };
   if ([config.baseURL, config.key, config.liveModel, config.backendModel].some((value) => !value)) {
     throw new Error("Missing Live relay configuration");
@@ -188,10 +188,6 @@ async function answerQuestion(
   const provider = createOpenAI({
     baseURL: gatewayAPIBase(config.baseURL),
     apiKey: config.key,
-    headers: {
-      "Lovable-API-Key": config.key,
-      "X-Lovable-AIG-SDK": "vercel-ai-sdk",
-    },
   });
   let responseCursor = 0;
   consumeInput();
@@ -210,11 +206,7 @@ async function answerQuestion(
       responseCursor = step.response.messages.length;
     },
     headers: {
-      "X-Lovable-AIG-Run-ID": correlation.runID,
-      "X-Lovable-AIG-Metadata": JSON.stringify({
-        live_session_id: correlation.sessionID,
-        delegation_id: correlation.delegationID,
-      }),
+      "X-Run-ID": correlation.runID,
     },
     providerOptions: {
       openai: {
@@ -628,9 +620,8 @@ export function bindLiveConnection(
     const accepted = await connect(
       new URL(`${gatewayAPIBase(config.baseURL)}/live/sessions`).href,
       {
-        "Lovable-API-Key": config.key,
-        "X-Lovable-AIG-SDK": "fetch",
-        "X-Lovable-AIG-Run-ID": runID,
+        Authorization: `Bearer ${config.key}`,
+        "X-Run-ID": runID,
       },
       setupAbort.signal,
     );

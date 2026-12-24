@@ -2,13 +2,13 @@
 // events the UI already parses, so no client changes are needed.
 //
 // Priority order is configurable with AI_PROVIDER_ORDER, e.g.
-//   AI_PROVIDER_ORDER="lovable,openai,gemini,groq,xai,openrouter"
+//   AI_PROVIDER_ORDER="openai,gemini,groq,xai,openrouter"
 // Providers without a configured key are skipped automatically.
 
 /** `image` is a data URL (`data:image/png;base64,...`) attached to that turn. */
 type Turn = { role: string; content: string; image?: string };
 
-/** Responses API content blocks (Lovable Gateway / OpenAI). */
+/** Responses API content blocks (OpenAI). */
 function responsesInput(input: Turn[]) {
   return input.map((m) =>
     m.image
@@ -45,10 +45,9 @@ function inlineData(dataUrl: string) {
   return { mimeType: match[1]!, data: match[2]! };
 }
 
+export type ProviderId = "openai" | "gemini" | "groq" | "xai" | "openrouter";
 
-export type ProviderId = "lovable" | "openai" | "gemini" | "groq" | "xai" | "openrouter";
-
-const DEFAULT_ORDER: ProviderId[] = ["lovable", "openai", "gemini", "groq", "xai", "openrouter"];
+const DEFAULT_ORDER: ProviderId[] = ["openai", "gemini", "groq", "xai", "openrouter"];
 
 function sse(event: unknown) {
   return `data: ${JSON.stringify(event)}\n\n`;
@@ -89,7 +88,6 @@ function keys(overrides?: Partial<Record<ProviderId, string>>) {
     env("GOOGLE_AI_API_KEY") ||
     (openaiRaw && !openai ? openaiRaw : undefined);
   return {
-    lovable: cleanKey(overrides?.lovable) || env("LOVABLE_API_KEY"),
     openai,
     gemini,
     groq: cleanKey(overrides?.groq) || env("GROQ_API_KEY"),
@@ -99,7 +97,6 @@ function keys(overrides?: Partial<Record<ProviderId, string>>) {
 }
 
 const DEFAULT_MODELS: Record<ProviderId, string> = {
-  lovable: "openai/gpt-5.6-terra",
   openai: "gpt-4.1-mini",
   gemini: "gemini-3.5-flash-lite",
   groq: "llama-3.3-70b-versatile",
@@ -110,7 +107,10 @@ const DEFAULT_MODELS: Record<ProviderId, string> = {
 /** Combines caller abort with an upstream header timeout so stalled providers fail fast. */
 function upstreamSignal(parent?: AbortSignal, timeoutMs = 10_000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error("Upstream provider timed out")), timeoutMs);
+  const timer = setTimeout(
+    () => controller.abort(new Error("Upstream provider timed out")),
+    timeoutMs,
+  );
   const onParentAbort = () => controller.abort(parent?.reason);
   if (parent) {
     if (parent.aborted) controller.abort(parent.reason);
@@ -143,39 +143,6 @@ async function fail(provider: string, res: Response, errors?: string[]) {
   }
   errors?.push(`${provider} (${detail})`);
   return null;
-}
-
-/** Lovable AI Gateway — native Responses SSE. */
-async function lovableStream(
-  key: string,
-  model: string,
-  input: Turn[],
-  signal?: AbortSignal,
-  ecoMode = false,
-  errors?: string[],
-) {
-  const gate = upstreamSignal(signal);
-  try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Lovable-API-Key": key,
-        "X-Lovable-AIG-SDK": "fetch",
-      },
-      body: JSON.stringify({
-        model,
-        stream: true,
-        input: responsesInput(input),
-        ...(ecoMode ? { max_output_tokens: 180 } : {}),
-      }),
-      signal: gate.signal,
-    });
-    if (!res.ok || !res.body) return fail("lovable", res, errors);
-    return res.body;
-  } finally {
-    gate.cleanup();
-  }
 }
 
 /** OpenAI Responses API — identical event shape, passthrough. */
@@ -230,7 +197,11 @@ async function chatCompletionsStream(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...extraHeaders },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+        ...extraHeaders,
+      },
       body: JSON.stringify({
         model,
         stream: true,
@@ -242,21 +213,29 @@ async function chatCompletionsStream(
     });
     if (!res.ok || !res.body) return fail(label, res, errors);
 
-    return transform(res.body, (payload, push, pushEvent) => {
-      const chunk = JSON.parse(payload) as {
-        error?: { message?: string };
-        choices?: Array<{
-          delta?: { content?: string | null };
-          message?: { content?: string | null };
-        }>;
-      };
-      if (chunk.error?.message) {
-        pushEvent({ type: "response.error", error: { message: `${label}: ${chunk.error.message}` } });
-        return;
-      }
-      const text = chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content ?? "";
-      if (text) push(text);
-    }, label);
+    return transform(
+      res.body,
+      (payload, push, pushEvent) => {
+        const chunk = JSON.parse(payload) as {
+          error?: { message?: string };
+          choices?: Array<{
+            delta?: { content?: string | null };
+            message?: { content?: string | null };
+          }>;
+        };
+        if (chunk.error?.message) {
+          pushEvent({
+            type: "response.error",
+            error: { message: `${label}: ${chunk.error.message}` },
+          });
+          return;
+        }
+        const text =
+          chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content ?? "";
+        if (text) push(text);
+      },
+      label,
+    );
   } finally {
     gate.cleanup();
   }
@@ -331,57 +310,63 @@ async function geminiStream(
   if (!res || !res.ok || !res.body) return null;
 
   const seenUrls = new Set<string>();
-  return transform(res.body, (payload, push, pushEvent) => {
-    const chunk = JSON.parse(payload) as {
-      error?: { message?: string };
-      promptFeedback?: { blockReason?: string };
-      candidates?: Array<{
-        finishReason?: string;
-        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
-        groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
-        };
-      }>;
-    };
-    if (chunk.error?.message) {
-      pushEvent({ type: "response.error", error: { message: `gemini: ${chunk.error.message}` } });
-      return;
-    }
-    if (chunk.promptFeedback?.blockReason) {
-      pushEvent({
-        type: "response.error",
-        error: { message: `gemini blocked prompt (${chunk.promptFeedback.blockReason})` },
-      });
-      return;
-    }
-    const cand = chunk.candidates?.[0];
-    const text = (cand?.content?.parts ?? [])
-      .filter((p) => !p.thought)
-      .map((p) => p.text ?? "")
-      .join("");
-    if (text) push(text);
-    else if (
-      cand?.finishReason &&
-      ["SAFETY", "PROHIBITED_CONTENT", "RECITATION", "BLOCKLIST", "SPII"].includes(cand.finishReason)
-    ) {
-      pushEvent({
-        type: "response.error",
-        error: { message: `gemini stopped (${cand.finishReason})` },
-      });
-    }
+  return transform(
+    res.body,
+    (payload, push, pushEvent) => {
+      const chunk = JSON.parse(payload) as {
+        error?: { message?: string };
+        promptFeedback?: { blockReason?: string };
+        candidates?: Array<{
+          finishReason?: string;
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          groundingMetadata?: {
+            groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+          };
+        }>;
+      };
+      if (chunk.error?.message) {
+        pushEvent({ type: "response.error", error: { message: `gemini: ${chunk.error.message}` } });
+        return;
+      }
+      if (chunk.promptFeedback?.blockReason) {
+        pushEvent({
+          type: "response.error",
+          error: { message: `gemini blocked prompt (${chunk.promptFeedback.blockReason})` },
+        });
+        return;
+      }
+      const cand = chunk.candidates?.[0];
+      const text = (cand?.content?.parts ?? [])
+        .filter((p) => !p.thought)
+        .map((p) => p.text ?? "")
+        .join("");
+      if (text) push(text);
+      else if (
+        cand?.finishReason &&
+        ["SAFETY", "PROHIBITED_CONTENT", "RECITATION", "BLOCKLIST", "SPII"].includes(
+          cand.finishReason,
+        )
+      ) {
+        pushEvent({
+          type: "response.error",
+          error: { message: `gemini stopped (${cand.finishReason})` },
+        });
+      }
 
-    const chunks = cand?.groundingMetadata?.groundingChunks ?? [];
-    const newSources: Array<{ title: string; url: string }> = [];
-    for (const c of chunks) {
-      const url = c.web?.uri?.trim();
-      if (!url || seenUrls.has(url)) continue;
-      seenUrls.add(url);
-      newSources.push({ title: c.web?.title?.trim() || new URL(url).hostname, url });
-    }
-    if (newSources.length > 0) {
-      pushEvent({ type: "response.sources", sources: newSources, provider: "google" });
-    }
-  }, "gemini");
+      const chunks = cand?.groundingMetadata?.groundingChunks ?? [];
+      const newSources: Array<{ title: string; url: string }> = [];
+      for (const c of chunks) {
+        const url = c.web?.uri?.trim();
+        if (!url || seenUrls.has(url)) continue;
+        seenUrls.add(url);
+        newSources.push({ title: c.web?.title?.trim() || new URL(url).hostname, url });
+      }
+      if (newSources.length > 0) {
+        pushEvent({ type: "response.sources", sources: newSources, provider: "google" });
+      }
+    },
+    "gemini",
+  );
 }
 
 /** Wraps a provider SSE body, emitting Responses-style text deltas, sources, and completion. */
@@ -416,7 +401,9 @@ function transform(
           (text) => {
             full += text;
             emitted = true;
-            controller.enqueue(encoder.encode(sse({ type: "response.output_text.delta", delta: text })));
+            controller.enqueue(
+              encoder.encode(sse({ type: "response.output_text.delta", delta: text })),
+            );
           },
           (event) => {
             emitted = true;
@@ -475,18 +462,58 @@ async function callProvider(
   const ecoMode = Boolean(options?.ecoMode);
   const errors = options?.errors;
   switch (id) {
-    case "lovable":
-      return lovableStream(key, model, input, signal, ecoMode, errors);
     case "openai":
       return openAiStream(key, model, input, signal, codeMode, ecoMode, errors);
     case "gemini":
-      return geminiStream(key, model, input, signal, Boolean(options?.geminiSearch), codeMode, ecoMode, errors);
+      return geminiStream(
+        key,
+        model,
+        input,
+        signal,
+        Boolean(options?.geminiSearch),
+        codeMode,
+        ecoMode,
+        errors,
+      );
     case "groq":
-      return chatCompletionsStream("groq", "https://api.groq.com/openai/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
+      return chatCompletionsStream(
+        "groq",
+        "https://api.groq.com/openai/v1/chat/completions",
+        key,
+        model,
+        input,
+        {},
+        signal,
+        codeMode,
+        ecoMode,
+        errors,
+      );
     case "xai":
-      return chatCompletionsStream("xai", "https://api.x.ai/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
+      return chatCompletionsStream(
+        "xai",
+        "https://api.x.ai/v1/chat/completions",
+        key,
+        model,
+        input,
+        {},
+        signal,
+        codeMode,
+        ecoMode,
+        errors,
+      );
     case "openrouter":
-      return chatCompletionsStream("openrouter", "https://openrouter.ai/api/v1/chat/completions", key, model, input, {}, signal, codeMode, ecoMode, errors);
+      return chatCompletionsStream(
+        "openrouter",
+        "https://openrouter.ai/api/v1/chat/completions",
+        key,
+        model,
+        input,
+        {},
+        signal,
+        codeMode,
+        ecoMode,
+        errors,
+      );
   }
 }
 
@@ -538,7 +565,6 @@ export function configuredProviders(
 export async function testProviderKey(
   id: ProviderId,
   apiKey?: string,
-  model?: string,
 ): Promise<{ ok: boolean; message: string }> {
   const available = keys(apiKey ? { [id]: apiKey } : undefined);
   const key = available[id];
@@ -555,23 +581,8 @@ export async function testProviderKey(
         headers: { "x-goog-api-key": key },
         signal: controller.signal,
       });
-    } else if (id === "lovable") {
-      res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Lovable-API-Key": key,
-          "X-Lovable-AIG-SDK": "fetch",
-        },
-        body: JSON.stringify({
-          model: resolveModel("lovable", model ? { lovable: model } : undefined),
-          max_output_tokens: 16,
-          input: [{ role: "user", content: "ping" }],
-        }),
-        signal: controller.signal,
-      });
     } else {
-      const endpoints: Record<Exclude<ProviderId, "gemini" | "lovable">, string> = {
+      const endpoints: Record<Exclude<ProviderId, "gemini">, string> = {
         openai: "https://api.openai.com/v1/models",
         groq: "https://api.groq.com/openai/v1/models",
         xai: "https://api.x.ai/v1/models",

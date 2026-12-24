@@ -1,20 +1,19 @@
-const GATEWAY_URL = "https://connector-gateway.lovable.dev/google_calendar/calendar/v3";
+const CALENDAR_API_URL = "https://www.googleapis.com/calendar/v3";
 
 function headers() {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  const connectionKey = process.env["GOOGLE_CALENDAR_API_KEY"];
-  if (!lovableKey || !connectionKey) {
+  const accessToken =
+    process.env["GOOGLE_CALENDAR_ACCESS_TOKEN"] || process.env["GOOGLE_CALENDAR_API_KEY"];
+  if (!accessToken) {
     throw new Error("Google Calendar is not connected for this project.");
   }
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${lovableKey}`,
-    "X-Connection-Api-Key": connectionKey,
+    Authorization: `Bearer ${accessToken}`,
   };
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${GATEWAY_URL}${path}`, { ...init, headers: headers() });
+  const res = await fetch(`${CALENDAR_API_URL}${path}`, { ...init, headers: headers() });
   if (!res.ok) {
     const body = await res.text();
     console.error(`Calendar request failed [${res.status}]: ${body}`);

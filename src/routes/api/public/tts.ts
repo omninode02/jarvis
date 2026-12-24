@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/audio/speech";
+const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
 const MAX_CHARS = 2000;
 
 export const Route = createFileRoute("/api/public/tts")({
@@ -22,21 +22,21 @@ export const Route = createFileRoute("/api/public/tts")({
         }
         const input = text.trim().slice(0, MAX_CHARS);
 
-        const apiKey = process.env["LOVABLE_API_KEY"];
+        const apiKey = process.env["OPENAI_API_KEY"];
         if (!apiKey) {
           return Response.json({ error: "Voice service is not configured" }, { status: 500 });
         }
 
         let upstream: Response;
         try {
-          upstream = await fetch(GATEWAY_URL, {
+          upstream = await fetch(OPENAI_TTS_URL, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${apiKey}`,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "openai/gpt-4o-mini-tts",
+              model: "gpt-4o-mini-tts",
               input,
               voice: "alloy",
               stream_format: "sse",

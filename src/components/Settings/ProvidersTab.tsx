@@ -20,10 +20,9 @@ type ProviderRow = { id: string; hasKey: boolean; defaultModel?: string };
 type Status = { envOrder: string | null; order: ProviderRow[]; hasSearchKey?: boolean };
 type TestState = { state: "testing" | "ok" | "error"; message?: string | undefined };
 
-const DEFAULT_PROVIDERS = ["lovable", "openai", "gemini", "groq", "xai", "openrouter"];
+const DEFAULT_PROVIDERS = ["openai", "gemini", "groq", "xai", "openrouter"];
 
 const LABELS: Record<string, string> = {
-  lovable: "Lovable AI (built-in)",
   openai: "OpenAI",
   gemini: "Google Gemini",
   groq: "Groq",
@@ -32,7 +31,6 @@ const LABELS: Record<string, string> = {
 };
 
 const KEY_NAMES: Record<string, string> = {
-  lovable: "LOVABLE_API_KEY",
   openai: "OPENAI_API_KEY",
   gemini: "GEMINI_API_KEY",
   groq: "GROQ_API_KEY",
@@ -41,7 +39,6 @@ const KEY_NAMES: Record<string, string> = {
 };
 
 const KEY_PLACEHOLDERS: Record<string, string> = {
-  lovable: "Paste LOVABLE_API_KEY...",
   openai: "sk-...",
   gemini: "AIza...",
   groq: "gsk_...",
@@ -50,7 +47,6 @@ const KEY_PLACEHOLDERS: Record<string, string> = {
 };
 
 const MODEL_SUGGESTIONS: Record<string, string[]> = {
-  lovable: ["openai/gpt-5.6-terra", "openai/gpt-5", "google/gemini-2.5-flash"],
   openai: ["gpt-4.1-mini", "gpt-4o-mini", "gpt-4.1", "gpt-5"],
   gemini: ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-pro"],
   groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b"],
@@ -397,7 +393,7 @@ export function ProvidersTab({
         <input
           className="h-10 w-full rounded-xl border border-input bg-white/[0.04] px-3 font-mono text-xs outline-none focus:border-white/30"
           value={value}
-          placeholder={status?.envOrder ?? "lovable,openai,gemini,groq,xai,openrouter"}
+          placeholder={status?.envOrder ?? "openai,gemini,groq,xai,openrouter"}
           onChange={(e) => onChange(e.target.value)}
         />
       </label>

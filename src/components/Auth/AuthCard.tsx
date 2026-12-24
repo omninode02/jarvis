@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import type { OperatorProfile } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
 
 type Mode = "signin" | "signup" | "magic";
 type OAuthProvider = "google" | "github";
@@ -124,28 +123,26 @@ async function fetchExternalProviders(): Promise<Record<OAuthProvider, OAuthStat
   if (cachedExternalProviders) return cachedExternalProviders;
   if (typeof window === "undefined") return { google: "unconfigured", github: "unconfigured" };
 
-  const host = window.location.hostname;
-  const onLovable = /(?:lovable\.app|lovableproject\.com)$/i.test(host);
   const url = import.meta.env["VITE_SUPABASE_URL"];
   const key = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) {
-    return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+    return { google: "unconfigured", github: "unconfigured" };
   }
 
   try {
     const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
     if (!res.ok) {
-      return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+      return { google: "unconfigured", github: "unconfigured" };
     }
     const data = (await res.json()) as { external?: { google?: boolean; github?: boolean } };
     const result: Record<OAuthProvider, OAuthState> = {
-      google: onLovable || data.external?.google ? "ready" : "unconfigured",
+      google: data.external?.google ? "ready" : "unconfigured",
       github: data.external?.github ? "ready" : "unconfigured",
     };
     cachedExternalProviders = result;
     return result;
   } catch {
-    return { google: onLovable ? "ready" : "unconfigured", github: "unconfigured" };
+    return { google: "unconfigured", github: "unconfigured" };
   }
 }
 
@@ -285,23 +282,6 @@ export function AuthCard({
   const startOAuth = async (provider: OAuthProvider) => {
     setError(null);
     setUnconfirmedEmail(null);
-    const host = window.location.hostname;
-    if (provider === "google" && /(?:lovable\.app|lovableproject\.com)$/i.test(host)) {
-      setBusy(true);
-      const result = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: redirectUrl,
-      });
-      if (result.error) {
-        setBusy(false);
-        setError("Google sign-in failed. Try again or use email below.");
-        toast.error("Google sign-in failed. Try again.");
-        return;
-      }
-      if (result.redirected) return;
-      onSuccess();
-      return;
-    }
-
     setBusy(true);
     const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
       provider,
