@@ -31,12 +31,14 @@ const UNITS: Record<string, number> = {
 };
 
 const REMINDER_HEAD_RE =
-  /^(?:remind(?:\s+me)?|reminder|set(?:\s+an?)?\s+(?:reminder|alarm)|create(?:\s+an?)?\s+(?:reminder|alarm)|add(?:\s+an?)?\s+(?:reminder|alarm)|notify\s+me|alert\s+me|ping\s+me|wake\s+me(?:\s+up)?|alarm(?:\s+(?:for|at|in))?|remember\s+to)\b/i;
+  /^(?:(?:can\s+you|could\s+you|please)\s+)*(?:remind(?:\s+me)?|reminder|set(?:\s+an?)?\s+(?:reminder|alarm)|create(?:\s+an?)?\s+(?:reminder|alarm)|add(?:\s+an?)?\s+(?:reminder|alarm)|notify\s+me|alert\s+me|ping\s+me|wake\s+me(?:\s+up)?|alarm(?:\s+(?:for|at|in))?|remember(?:\s+(?:to|that|me\s+to))?|don'?t\s+let\s+me\s+forget(?:\s+to)?)\b/i;
 
 const REL_UNIT_RE =
   /\b(?:(?:in|after|for)\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i;
 
-/** Parses natural reminders ("remind me to X in 10m", "notify me at 5:30 pm", "for 5 min", "tomorrow at 9 am"). */
+const REL_SINGULAR_RE = /\b(?:(?:in|after|for)\s+)?an?\s+(second|minute|hour)\b/i;
+
+/** Parses natural reminders ("remind me to X in 10m", "remember to call mom at 5:30 pm", "in 1h 30m"). */
 export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | null {
   const rawTrim = raw.trim();
   if (!REMINDER_HEAD_RE.test(rawTrim)) return null;
@@ -45,7 +47,12 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
   const text = rawTrim.replace(/\b([ap])\.m\.?/gi, (_, ap: string) => ap.toLowerCase() + "m");
 
   const relativeHalf = /\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/i.exec(text);
-  const relative = REL_UNIT_RE.exec(text);
+  const relativeSingular = REL_SINGULAR_RE.exec(text);
+  const relativeMatches = Array.from(
+    text.matchAll(
+      /\b(?:(?:in|after|for)\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/gi,
+    ),
+  );
   const isTomorrow = /\btomorrow\b/i.test(text);
   const isToday = /\btoday\b/i.test(text);
   const explicitDate =
@@ -63,11 +70,20 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
 
   if (relativeHalf) {
     dueAt = Date.now() + 30 * 60_000;
-  } else if (relative) {
-    const amount = Number(relative[1]);
-    const unit = UNITS[relative[2]!.toLowerCase()] ?? 60000;
-    if (!Number.isFinite(amount) || amount <= 0) return null;
-    dueAt = Date.now() + Math.round(amount * unit);
+  } else if (relativeMatches.length > 0) {
+    let totalMs = 0;
+    for (const match of relativeMatches) {
+      const amount = Number(match[1]);
+      const unit = UNITS[match[2]!.toLowerCase()] ?? 60000;
+      if (Number.isFinite(amount) && amount > 0) {
+        totalMs += Math.round(amount * unit);
+      }
+    }
+    if (totalMs <= 0) return null;
+    dueAt = Date.now() + totalMs;
+  } else if (relativeSingular?.[1]) {
+    const unit = UNITS[relativeSingular[1].toLowerCase()] ?? 60000;
+    dueAt = Date.now() + unit;
   } else if (noonMid || absolute) {
     let hour = 0;
     let minute = 0;
@@ -125,8 +141,12 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
 
   const task = text
     .replace(REMINDER_HEAD_RE, "")
-    .replace(/\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/i, "")
-    .replace(REL_UNIT_RE, "")
+    .replace(/\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/gi, "")
+    .replace(
+      /\b(?:(?:in|after|for)\s+)?\d+(?:\.\d+)?\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/gi,
+      "",
+    )
+    .replace(/\b(?:(?:in|after|for)\s+)?an?\s+(?:second|minute|hour)\b/gi, "")
     .replace(
       /\bon\s+(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i,
       "",

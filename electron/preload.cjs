@@ -17,8 +17,12 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   hideToTray: () => ipcRenderer.send("hide-to-tray"),
   quitApp: () => ipcRenderer.send("quit-app"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url || "")),
-  showNotification: (title, body) =>
-    ipcRenderer.send("show-notification", { title: String(title || "J.A.R.V.I.S."), body: String(body || "") }),
+  showNotification: (title, body, opts) =>
+    ipcRenderer.send("show-notification", {
+      title: String(title || "J.A.R.V.I.S."),
+      body: String(body || ""),
+      focusWindow: Boolean(opts && opts.focusWindow),
+    }),
   setVoiceShortcut: (accel) => ipcRenderer.send("set-voice-shortcut", String(accel || "")),
   setPopoutOnExit: (on) => ipcRenderer.send("set-popout-on-exit", !!on),
   setAutoLaunch: (on) => ipcRenderer.send("set-auto-launch", !!on),

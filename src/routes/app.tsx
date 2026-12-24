@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, VolumeX } from "lucide-react";
+import { AlarmClock, BellRing, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
 import { LiveMode } from "@/components/Live/LiveMode";
@@ -32,6 +32,7 @@ import {
   sendDesktopAlert,
   playAlertChime,
   playAlarmPulse,
+  unlockReminderAudio,
 } from "@/hooks/useReminders";
 import { useAuth } from "@/hooks/useAuth";
 import { useWakeWord } from "@/hooks/useWakeWord";
@@ -321,6 +322,11 @@ function Index() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string>("edit");
   const [apiKeyGuideOpen, setApiKeyGuideOpen] = useState(false);
+  const [scheduledPopup, setScheduledPopup] = useState<{
+    id: string;
+    text: string;
+    dueAt: number;
+  } | null>(null);
   const apiKeyGuideCheckedRef = useRef(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [chatMinimized, setChatMinimized] = useState(false);
@@ -529,6 +535,8 @@ function Index() {
         // Zero-credit local utility routing (timers, reminders, tasks/notes, status, math/unit/tz/fx)
         const timerReq = parseTimer(cleaned || text);
         if (timerReq) {
+          unlockReminderAudio();
+          playAlertChime();
           void requestDesktopAlertPermission();
           reminders.add(timerReq.text, Date.now() + timerReq.durationMs, {
             kind: "timer",
@@ -543,8 +551,11 @@ function Index() {
 
         const reminder = parseReminder(cleaned || text);
         if (reminder) {
+          unlockReminderAudio();
+          playAlertChime();
           void reminders.requestPermission();
-          reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
+          const created = reminders.add(reminder.text, reminder.dueAt, { kind: "reminder" });
+          setScheduledPopup({ id: created.id, text: created.text, dueAt: created.dueAt });
           const whenClock = formatReminderTime(reminder.dueAt);
           const reply = `Reminder set: **${reminder.text}** — at **${whenClock}** (in ${formatDue(reminder.dueAt)}).`;
           push("assistant", reply);
@@ -1798,8 +1809,11 @@ function Index() {
                 alertPermission={reminders.permission}
                 onEnableAlerts={reminders.requestPermission}
                 onAddReminder={(label, dueAt) => {
+                  unlockReminderAudio();
+                  playAlertChime();
                   void reminders.requestPermission();
-                  reminders.add(label, dueAt, { kind: "reminder" });
+                  const created = reminders.add(label, dueAt, { kind: "reminder" });
+                  setScheduledPopup({ id: created.id, text: created.text, dueAt: created.dueAt });
                   const whenClock = formatReminderTime(dueAt);
                   toast.success(`Reminder set for ${whenClock}: ${label}`);
                 }}
@@ -2038,6 +2052,62 @@ function Index() {
           voice.speak("Voice module online. Standing by for your command.", uri);
         }}
       />
+
+      {scheduledPopup && firedAlerts.length === 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[94] mx-auto flex max-w-md flex-col gap-3 rounded-2xl border border-cyan-400/50 bg-[rgba(10,14,22,0.96)] p-4 text-foreground shadow-[0_18px_50px_rgba(0,0,0,0.6)] backdrop-blur-xl sm:inset-x-auto sm:top-5 sm:right-5 sm:w-[390px]"
+        >
+          <div className="flex items-start gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-cyan-400/40 bg-cyan-400/15 text-cyan-300">
+              <BellRing className="size-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="font-mono text-[0.65rem] tracking-[0.18em] text-cyan-300 uppercase">
+                Reminder Scheduled
+              </div>
+              <p className="mt-0.5 text-sm font-semibold leading-snug text-foreground">
+                {scheduledPopup.text}
+              </p>
+              <p className="mt-1 font-mono text-[0.7rem] text-muted-foreground">
+                At {formatReminderTime(scheduledPopup.dueAt)} · in {formatDue(scheduledPopup.dueAt)}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                unlockReminderAudio();
+                playAlarmPulse();
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 font-mono text-xs text-foreground transition hover:border-white/30"
+            >
+              <Volume2 className="size-3.5 text-cyan-300" />
+              Test Sound
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                reminders.remove(scheduledPopup.id);
+                setScheduledPopup(null);
+                toast.info("Reminder cancelled.");
+              }}
+              className="min-h-9 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 font-mono text-xs text-muted-foreground transition hover:border-white/30 hover:text-foreground"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => setScheduledPopup(null)}
+              className="min-h-9 rounded-lg bg-cyan-400 px-3.5 py-1.5 font-mono text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       {firedAlerts.length > 0 && (
         <div

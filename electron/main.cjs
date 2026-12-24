@@ -121,8 +121,13 @@ function resolveGestureSidecar() {
   };
 }
 
-function showDesktopAlert(title, body) {
+function showDesktopAlert(title, body, opts = {}) {
   try {
+    if (opts.focusWindow && mainWin && !mainWin.isDestroyed()) {
+      if (!mainWin.isVisible()) mainWin.show();
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.flashFrame(true);
+    }
     if (!Notification.isSupported()) return;
     new Notification({
       title: String(title || "J.A.R.V.I.S."),
@@ -776,7 +781,7 @@ ipcMain.on("quit-app", () => {
 });
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
 ipcMain.on("show-notification", (_e, payload) => {
-  showDesktopAlert(payload?.title, payload?.body);
+  showDesktopAlert(payload?.title, payload?.body, { focusWindow: Boolean(payload?.focusWindow) });
 });
 ipcMain.on("set-voice-shortcut", (_e, accel) => registerVoiceShortcut(accel));
 ipcMain.on("set-popout-on-exit", (_e, on) => {

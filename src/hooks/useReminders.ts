@@ -23,10 +23,14 @@ export function sendDesktopAlert(title: string, body: string, tag?: string) {
     /* ignore */
   }
   const desktop = (
-    window as unknown as { jarvisDesktop?: { showNotification?: (t: string, b: string) => void } }
+    window as unknown as {
+      jarvisDesktop?: {
+        showNotification?: (t: string, b: string, opts?: { focusWindow?: boolean }) => void;
+      };
+    }
   ).jarvisDesktop;
   if (desktop?.showNotification) {
-    desktop.showNotification(title, body);
+    desktop.showNotification(title, body, { focusWindow: true });
   }
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const options: NotificationOptions = {
@@ -49,15 +53,39 @@ export function sendDesktopAlert(title: string, body: string, tag?: string) {
   }
 }
 
-/** Three-tone completion chime using WebAudio with automatic AudioContext resume. */
-export function playAlertChime() {
-  if (typeof window === "undefined") return;
+let sharedAudioCtx: AudioContext | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
   try {
+    if (sharedAudioCtx && sharedAudioCtx.state !== "closed") {
+      return sharedAudioCtx;
+    }
     const Ctx =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
+    if (!Ctx) return null;
+    sharedAudioCtx = new Ctx();
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Pre-warms the shared AudioContext during a user gesture so later reminders always play sound. */
+export function unlockReminderAudio() {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  if (ctx.state === "suspended") {
+    void ctx.resume().catch(() => {});
+  }
+}
+
+/** Three-tone completion chime using WebAudio with automatic AudioContext resume. */
+export function playAlertChime() {
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
+  try {
     const play = () => {
       const now = ctx.currentTime;
       [587.33, 880, 1174.66].forEach((freq, idx) => {
@@ -66,20 +94,19 @@ export function playAlertChime() {
         osc.type = "sine";
         osc.frequency.setValueAtTime(freq, now + idx * 0.14);
         gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.14 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.14 + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.4);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now + idx * 0.14);
         osc.stop(now + idx * 0.14 + 0.42);
       });
-      setTimeout(() => void ctx.close().catch(() => {}), 1200);
     };
     if (ctx.state === "suspended") {
       void ctx
         .resume()
         .then(play)
-        .catch(() => void ctx.close().catch(() => {}));
+        .catch(() => {});
     } else {
       play();
     }
@@ -90,13 +117,9 @@ export function playAlertChime() {
 
 /** Distinctive dual-tone repeating alarm pulse using WebAudio for fired alarms & timers. */
 export function playAlarmPulse() {
-  if (typeof window === "undefined") return;
+  const ctx = getSharedAudioContext();
+  if (!ctx) return;
   try {
-    const Ctx =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
     const play = () => {
       const now = ctx.currentTime;
       const notes = [880, 1174.66, 880, 1174.66];
@@ -107,20 +130,19 @@ export function playAlarmPulse() {
         osc.type = idx % 2 === 0 ? "triangle" : "sine";
         osc.frequency.setValueAtTime(freq, start);
         gain.gain.setValueAtTime(0.001, start);
-        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.2, start + 0.025);
         gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.15);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(start);
         osc.stop(start + 0.16);
       });
-      setTimeout(() => void ctx.close().catch(() => {}), 1000);
     };
     if (ctx.state === "suspended") {
       void ctx
         .resume()
         .then(play)
-        .catch(() => void ctx.close().catch(() => {}));
+        .catch(() => {});
     } else {
       play();
     }
