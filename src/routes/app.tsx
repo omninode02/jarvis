@@ -153,6 +153,12 @@ function formatShortcutLabel(accel: string): string {
   return accel.replace("CommandOrControl", "Ctrl").replace(/\+/g, "+");
 }
 
+function isDeepResearchQuery(text: string): boolean {
+  return /\b(?:deep\s+research|web\s+research|research\s+(?:this|on|about|into)|search\s+(?:the\s+)?web|search\s+today(?:'s)?|latest\s+(?:news|updates|headlines)|live\s+(?:news|updates|data)|current\s+(?:news|price|weather|score|stock)|look\s+up\s+online|find\s+(?:sources|citations)|fact[\s-]check)\b/i.test(
+    text,
+  );
+}
+
 function matchesShortcut(e: KeyboardEvent, accel: string): boolean {
   const key = e.key.toLowerCase();
   switch (accel) {
@@ -761,8 +767,11 @@ function Index() {
 
         let streamError: string | null = null;
         const desktopBridge = getDesktopBridge();
+        const deepResearch = Boolean(
+          image || settings.webSearchEnabled || isDeepResearchQuery(text),
+        );
         const useLocalOllama = Boolean(
-          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !image,
+          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !deepResearch,
         );
 
         if (useLocalOllama && desktopBridge?.ollamaChatStart) {
@@ -894,7 +903,7 @@ function Index() {
               providerOrder: settings.providerOrder || undefined,
               apiKeys: settings.apiKeys,
               providerModels: settings.providerModels,
-              webSearch: settings.webSearchEnabled,
+              webSearch: settings.webSearchEnabled || deepResearch,
               searchApiKey: settings.searchApiKey || undefined,
             }),
           });

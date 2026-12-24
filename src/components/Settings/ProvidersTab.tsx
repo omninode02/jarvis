@@ -248,7 +248,8 @@ export function ProvidersTab({
           <div>
             <p className="text-sm font-medium text-foreground">Primary AI Mode</p>
             <p className="text-xs text-muted-foreground">
-              Local AI runs on your Windows machine via Ollama with zero external API credits.
+              Ollama is the default for everyday conversations (0 API credits). Cloud API keys
+              (Gemini) are only used for Deep Research &amp; Web Grounding.
             </p>
           </div>
           <div className="inline-flex rounded-xl border border-border bg-white/[0.03] p-1">
