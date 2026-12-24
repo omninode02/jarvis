@@ -14,7 +14,7 @@
     {
       "from": "python-gesture",
       "to": "python-gesture",
-      "filter": ["*.py", "pyproject.toml", "models/*"]
+      "filter": ["*.py", "pyproject.toml", "uv.lock", "models/*"]
     }
   ],
   "win": {

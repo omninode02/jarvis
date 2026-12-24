@@ -99,25 +99,36 @@ function broadcastGestureStatus() {
 function resolveGestureSidecar() {
   const devDir = path.resolve(__dirname, "..", "python-gesture");
   const packagedDir = path.join(process.resourcesPath || "", "python-gesture");
-  const sidecarDir = fs.existsSync(path.join(devDir, "gesture_service.py"))
-    ? devDir
-    : packagedDir;
+  const isDev = fs.existsSync(path.join(devDir, "gesture_service.py"));
+  const sidecarDir = isDev ? devDir : packagedDir;
   const scriptPath = path.join(sidecarDir, "gesture_service.py");
   if (!fs.existsSync(scriptPath)) {
     return null;
   }
-  const venvPython = path.join(sidecarDir, ".venv", "Scripts", "python.exe");
+
+  const writableVenvDir = isDev
+    ? path.join(devDir, ".venv")
+    : path.join(app.getPath("userData"), "python-gesture-venv");
+  const venvPython = path.join(writableVenvDir, "Scripts", "python.exe");
   if (fs.existsSync(venvPython)) {
     return {
       sidecarDir,
+      writableVenvDir,
       command: venvPython,
       args: [scriptPath, "--permission-granted"],
     };
   }
+
+  // Use UV_PROJECT_ENVIRONMENT in userData so packaged apps never write into read-only Program Files.
+  const args = isDev
+    ? ["run", "--no-sync", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"]
+    : ["run", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"];
+
   return {
     sidecarDir,
+    writableVenvDir,
     command: "uv",
-    args: ["run", "--no-sync", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"],
+    args,
   };
 }
 
@@ -301,6 +312,7 @@ async function setGestureEnabled(enabled) {
     windowsHide: true,
     env: {
       ...process.env,
+      UV_PROJECT_ENVIRONMENT: runner.writableVenvDir,
       MPLCONFIGDIR: path.join(app.getPath("temp"), "jarvis_mplconfig"),
       PYTHONUNBUFFERED: "1",
     },
