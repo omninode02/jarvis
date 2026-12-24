@@ -732,7 +732,7 @@ export function ChatPanel({
                   }
                 }}
                 placeholder="Ask anything, paste an image, or run a command… (Ctrl+K)"
-                className="max-h-[168px] min-h-9 w-full min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-sm leading-snug text-foreground outline-none placeholder:text-muted-foreground"
+                className="max-h-[168px] min-h-9 w-full min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-1.5 text-base leading-snug text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
               />
 
               <button

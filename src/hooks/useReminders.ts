@@ -17,6 +17,11 @@ export async function requestDesktopAlertPermission() {
 
 export function sendDesktopAlert(title: string, body: string, tag?: string) {
   if (typeof window === "undefined") return;
+  try {
+    navigator.vibrate?.([280, 140, 280, 140, 280]);
+  } catch {
+    /* ignore */
+  }
   const desktop = (
     window as unknown as { jarvisDesktop?: { showNotification?: (t: string, b: string) => void } }
   ).jarvisDesktop;
@@ -24,15 +29,23 @@ export function sendDesktopAlert(title: string, body: string, tag?: string) {
     desktop.showNotification(title, body);
   }
   if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const options: NotificationOptions = {
+    body,
+    icon: "/favicon.png",
+    requireInteraction: true,
+    ...(tag ? { tag } : {}),
+  };
   try {
-    new Notification(title, {
-      body,
-      icon: "/favicon.png",
-      requireInteraction: true,
-      ...(tag ? { tag } : {}),
-    });
+    new Notification(title, options);
   } catch {
-    /* ignore in restricted contexts */
+    // Android Chrome & some mobile PWAs disallow `new Notification(...)` and require ServiceWorkerRegistration.showNotification
+    try {
+      void navigator.serviceWorker
+        ?.getRegistration?.()
+        .then((reg) => reg?.showNotification(title, options));
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -61,6 +74,47 @@ export function playAlertChime() {
         osc.stop(now + idx * 0.14 + 0.42);
       });
       setTimeout(() => void ctx.close().catch(() => {}), 1200);
+    };
+    if (ctx.state === "suspended") {
+      void ctx
+        .resume()
+        .then(play)
+        .catch(() => void ctx.close().catch(() => {}));
+    } else {
+      play();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Distinctive dual-tone repeating alarm pulse using WebAudio for fired alarms & timers. */
+export function playAlarmPulse() {
+  if (typeof window === "undefined") return;
+  try {
+    const Ctx =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const play = () => {
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66, 880, 1174.66];
+      notes.forEach((freq, idx) => {
+        const start = now + idx * 0.16;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx % 2 === 0 ? "triangle" : "sine";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.18, start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.15);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.16);
+      });
+      setTimeout(() => void ctx.close().catch(() => {}), 1000);
     };
     if (ctx.state === "suspended") {
       void ctx

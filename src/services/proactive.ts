@@ -31,7 +31,7 @@ const UNITS: Record<string, number> = {
 };
 
 const REMINDER_HEAD_RE =
-  /^(?:remind(?:\s+me)?|reminder|set(?:\s+a)?\s+(?:reminder|alarm)|create(?:\s+a)?\s+(?:reminder|alarm)|add(?:\s+a)?\s+(?:reminder|alarm)|notify\s+me|alert\s+me|ping\s+me|wake\s+me(?:\s+up)?|alarm(?:\s+for)?|remember\s+to)\b/i;
+  /^(?:remind(?:\s+me)?|reminder|set(?:\s+an?)?\s+(?:reminder|alarm)|create(?:\s+an?)?\s+(?:reminder|alarm)|add(?:\s+an?)?\s+(?:reminder|alarm)|notify\s+me|alert\s+me|ping\s+me|wake\s+me(?:\s+up)?|alarm(?:\s+(?:for|at|in))?|remember\s+to)\b/i;
 
 const REL_UNIT_RE =
   /\b(?:(?:in|after|for)\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i;
@@ -48,7 +48,10 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
   const relative = REL_UNIT_RE.exec(text);
   const isTomorrow = /\btomorrow\b/i.test(text);
   const isToday = /\btoday\b/i.test(text);
-  const explicitDate = /\bon\s+(\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i.exec(text);
+  const explicitDate =
+    /\bon\s+(\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i.exec(
+      text,
+    );
   const noonMid = /\b(?:(?:at|for|by)\s+)?(noon|midnight)\b/i.exec(text);
   const absoluteWithPrep = /\b(?:at|for|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i.exec(text);
   const absoluteMeridiem = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(text);
@@ -97,7 +100,14 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
     target.setHours(hour, minute, 0, 0);
 
     // If user typed e.g. "at 3" without am/pm at 1:17 PM, prefer 3:00 PM today over 3:00 AM tomorrow.
-    if (!suffix && !isTomorrow && !explicitDate && hour >= 1 && hour <= 11 && target.getTime() <= now.getTime()) {
+    if (
+      !suffix &&
+      !isTomorrow &&
+      !explicitDate &&
+      hour >= 1 &&
+      hour <= 11 &&
+      target.getTime() <= now.getTime()
+    ) {
       const pmCandidate = new Date(target);
       pmCandidate.setHours(hour + 12, minute, 0, 0);
       if (pmCandidate.getTime() > now.getTime()) {
@@ -117,7 +127,10 @@ export function parseReminder(raw: string): Omit<Reminder, "id" | "fired"> | nul
     .replace(REMINDER_HEAD_RE, "")
     .replace(/\b(?:(?:in|after|for)\s+)?half\s+(?:an\s+)?hour\b/i, "")
     .replace(REL_UNIT_RE, "")
-    .replace(/\bon\s+(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i, "")
+    .replace(
+      /\bon\s+(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2})\b/i,
+      "",
+    )
     .replace(/\b(?:(?:at|for|by)\s+)?(?:noon|midnight)\b/i, "")
     .replace(/\b(?:at|for|by)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/i, "")
     .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, "")
@@ -164,17 +177,20 @@ export function parseTimer(raw: string): { text: string; durationMs: number } | 
   if (/^(?:start\s+)?long\s+break$/i.test(text)) {
     return { text: "Long Break", durationMs: 15 * 60_000 };
   }
-  const timerHead = /^(?:set\s+a\s+|start\s+(?:a\s+)?)?(?:timer|focus(?:\s+timer)?|countdown)\b/i.test(text);
+  const timerHead =
+    /^(?:set\s+a\s+|start\s+(?:a\s+)?)?(?:timer|focus(?:\s+timer)?|countdown)\b/i.test(text);
   if (!timerHead) return null;
-  const rel = /(\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i.exec(text);
+  const rel =
+    /(\d+(?:\.\d+)?)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\b/i.exec(
+      text,
+    );
   if (!rel) {
     if (/\bfocus\b/i.test(text)) return { text: "Focus Session", durationMs: 25 * 60_000 };
     return null;
   }
   const amount = Number(rel[1]);
   const unitToken = rel[2]!.toLowerCase();
-  const unitMs =
-    unitToken.startsWith("s") ? 1000 : unitToken.startsWith("h") ? 3_600_000 : 60_000;
+  const unitMs = unitToken.startsWith("s") ? 1000 : unitToken.startsWith("h") ? 3_600_000 : 60_000;
   const durationMs = Math.round(amount * unitMs);
   if (durationMs < 1000 || durationMs > 24 * 3_600_000) return null;
   const label = /\bbreak\b/i.test(text) ? "Break Timer" : "Focus Timer";
@@ -258,9 +274,20 @@ export function suggestNext(lastUser: string, lastAssistant: string): Suggestion
 /** Time-of-day briefing offered once per session when the console is idle. */
 export function briefingSuggestion(date = new Date()): Suggestion {
   const h = date.getHours();
-  if (h < 12) return { label: "Morning briefing", command: "Give me a short morning briefing and my focus for today." };
-  if (h < 17) return { label: "Afternoon check-in", command: "What should I prioritise for the rest of today?" };
-  return { label: "Evening wrap-up", command: "Wrap up my day and suggest one thing to prep for tomorrow." };
+  if (h < 12)
+    return {
+      label: "Morning briefing",
+      command: "Give me a short morning briefing and my focus for today.",
+    };
+  if (h < 17)
+    return {
+      label: "Afternoon check-in",
+      command: "What should I prioritise for the rest of today?",
+    };
+  return {
+    label: "Evening wrap-up",
+    command: "Wrap up my day and suggest one thing to prep for tomorrow.",
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +332,8 @@ function formatTaskList(items: LocalTaskItem[], filterKind?: "task" | "note"): s
       ? "You have no saved notes yet. Say `note: <text>` to save one."
       : "Your task list is empty. Say `add <item> to my tasks` to add one.";
   }
-  const label = filterKind === "note" ? "Saved Notes" : filterKind === "task" ? "Tasks" : "Tasks & Notes";
+  const label =
+    filterKind === "note" ? "Saved Notes" : filterKind === "task" ? "Tasks" : "Tasks & Notes";
   const lines = list.map((item, idx) => {
     if (item.kind === "note") return `${idx + 1}. [Note] ${item.text}`;
     return `${idx + 1}. [${item.done ? "x" : " "}] ${item.text}`;
@@ -313,7 +341,11 @@ function formatTaskList(items: LocalTaskItem[], filterKind?: "task" | "note"): s
   return `**${label} (${list.length}):**\n${lines.join("\n")}`;
 }
 
-function findItemIndex(items: LocalTaskItem[], target: string, filterKind?: "task" | "note"): number {
+function findItemIndex(
+  items: LocalTaskItem[],
+  target: string,
+  filterKind?: "task" | "note",
+): number {
   const num = /^#?(\d+)$/.exec(target.trim());
   const pool = filterKind ? items.filter((i) => i.kind === filterKind) : items;
   if (num?.[1]) {
@@ -334,7 +366,14 @@ export function handleTaskCommand(
   const low = text.toLowerCase().replace(/[.!?]+$/, "");
 
   // List tasks / notes
-  if (/^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?(?:tasks?|to-?dos?)$/i.test(low) || low === "tasks" || low === "todo" || low === "to-do") {
+  if (
+    /^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?(?:tasks?|to-?dos?)$/i.test(
+      low,
+    ) ||
+    low === "tasks" ||
+    low === "todo" ||
+    low === "to-do"
+  ) {
     const items = loadLocalTasks();
     const openCount = items.filter((i) => i.kind === "task" && !i.done).length;
     return {
@@ -343,7 +382,10 @@ export function handleTaskCommand(
       tag: "Local · Tasks",
     };
   }
-  if (/^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?notes$/i.test(low) || low === "notes") {
+  if (
+    /^(?:show|list|view|get|check|what are)\s+(?:all\s+)?(?:my\s+)?notes$/i.test(low) ||
+    low === "notes"
+  ) {
     const items = loadLocalTasks();
     const count = items.filter((i) => i.kind === "note").length;
     return {
@@ -449,8 +491,9 @@ export function handleTaskCommand(
   }
 
   // Add task: "add milk to my tasks", "add task ...", "todo: ..."
-  const addToTasks =
-    /^add\s+(.+?)\s+to\s+(?:my\s+)?(?:tasks?|to-?do(?:\s+list)?|notes?)$/i.exec(text);
+  const addToTasks = /^add\s+(.+?)\s+to\s+(?:my\s+)?(?:tasks?|to-?do(?:\s+list)?|notes?)$/i.exec(
+    text,
+  );
   if (addToTasks?.[1]) {
     const isNote = /\bnotes?$/i.test(text);
     const body = addToTasks[1].trim();
@@ -504,15 +547,26 @@ export type SystemStatusContext = {
   p95: number;
 };
 
-type BatteryManagerLike = { level: number; charging: boolean; chargingTime: number; dischargingTime: number };
-type NetworkInfoLike = { effectiveType?: string; downlink?: number; rtt?: number; saveData?: boolean };
+type BatteryManagerLike = {
+  level: number;
+  charging: boolean;
+  chargingTime: number;
+  dischargingTime: number;
+};
+type NetworkInfoLike = {
+  effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+  saveData?: boolean;
+};
 
 async function readBatteryLine(): Promise<string> {
   if (typeof navigator === "undefined" || !("getBattery" in navigator)) {
     return "Battery: API not supported in this browser (try Chrome/Edge/Electron).";
   }
   try {
-    const getBattery = (navigator as Navigator & { getBattery: () => Promise<BatteryManagerLike> }).getBattery;
+    const getBattery = (navigator as Navigator & { getBattery: () => Promise<BatteryManagerLike> })
+      .getBattery;
     const b = await getBattery();
     const pct = Math.round(b.level * 100);
     const state = b.charging ? "Charging" : "On battery";
@@ -528,11 +582,15 @@ async function readBatteryLine(): Promise<string> {
 }
 
 function readNetworkLine(ctx: SystemStatusContext): string {
-  const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { connection?: NetworkInfoLike }) : undefined;
+  const nav =
+    typeof navigator !== "undefined"
+      ? (navigator as Navigator & { connection?: NetworkInfoLike })
+      : undefined;
   const conn = nav?.connection;
   const parts = [ctx.online ? "**Online**" : "**Offline**"];
   if (conn?.effectiveType) parts.push(conn.effectiveType.toUpperCase());
-  if (typeof conn?.downlink === "number" && conn.downlink > 0) parts.push(`${conn.downlink} Mbps downlink`);
+  if (typeof conn?.downlink === "number" && conn.downlink > 0)
+    parts.push(`${conn.downlink} Mbps downlink`);
   if (typeof conn?.rtt === "number" && conn.rtt > 0) parts.push(`${conn.rtt} ms RTT`);
   if (ctx.avgTtfb > 0) parts.push(`AI TTFB avg ${ctx.avgTtfb} ms`);
   return `Network: ${parts.join(" · ")}`;
@@ -540,7 +598,9 @@ function readNetworkLine(ctx: SystemStatusContext): string {
 
 function formatTimersBlock(reminders: Reminder[]): { reply: string; spoken: string } {
   const now = Date.now();
-  const active = reminders.filter((r) => !r.fired && r.dueAt > now).sort((a, b) => a.dueAt - b.dueAt);
+  const active = reminders
+    .filter((r) => !r.fired && r.dueAt > now)
+    .sort((a, b) => a.dueAt - b.dueAt);
   if (active.length === 0) {
     return {
       reply: "Active Timers & Reminders: **None running.**",
@@ -548,7 +608,8 @@ function formatTimersBlock(reminders: Reminder[]): { reply: string; spoken: stri
     };
   }
   const lines = active.map(
-    (r, i) => `${i + 1}. **${r.text}** (${r.kind === "timer" ? "Timer" : "Reminder"}) — \`${formatCountdown(r.dueAt, now)}\` left`,
+    (r, i) =>
+      `${i + 1}. **${r.text}** (${r.kind === "timer" ? "Timer" : "Reminder"}) — \`${formatCountdown(r.dueAt, now)}\` left`,
   );
   return {
     reply: `**Active Timers & Reminders (${active.length}):**\n${lines.join("\n")}`,
@@ -561,26 +622,45 @@ export async function handleSystemStatusCommand(
   raw: string,
   ctx: SystemStatusContext,
 ): Promise<{ reply: string; spoken?: string | undefined; tag: string } | null> {
-  const low = raw.trim().toLowerCase().replace(/[?!.]+$/, "");
+  const low = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, "");
   if (!low) return null;
 
-  if (/^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?battery(?:\s+status|\s+level|\s+percentage)?$/i.test(low)) {
+  if (
+    /^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?battery(?:\s+status|\s+level|\s+percentage)?$/i.test(
+      low,
+    )
+  ) {
     const line = await readBatteryLine();
     return { reply: line, spoken: line.replace(/\*\*/g, ""), tag: "Local · Battery" };
   }
 
-  if (/^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?(?:network(?:\s+speed|\s+status)?|internet(?:\s+speed)?|wifi(?:\s+status)?|connection(?:\s+status)?)$/i.test(low)) {
+  if (
+    /^(?:check\s+|show\s+|what(?:'s| is)\s+(?:my\s+)?)?(?:network(?:\s+speed|\s+status)?|internet(?:\s+speed)?|wifi(?:\s+status)?|connection(?:\s+status)?)$/i.test(
+      low,
+    )
+  ) {
     const line = readNetworkLine(ctx);
     return { reply: line, spoken: line.replace(/\*\*/g, ""), tag: "Local · Network" };
   }
 
-  if (/^(?:show\s+|list\s+|check\s+|what are\s+(?:my\s+)?)?(?:active\s+)?(?:timers?|reminders?|countdowns?)$/i.test(low)) {
+  if (
+    /^(?:show\s+|list\s+|check\s+|what are\s+(?:my\s+)?)?(?:active\s+)?(?:timers?|reminders?|countdowns?)$/i.test(
+      low,
+    )
+  ) {
     const res = formatTimersBlock(ctx.reminders);
     return { ...res, tag: "Local · Timers" };
   }
 
   if (/^(?:show\s+|check\s+)?(?:system\s+status|device\s+status|status)$/i.test(low)) {
-    const [bat, net, timers] = [await readBatteryLine(), readNetworkLine(ctx), formatTimersBlock(ctx.reminders)];
+    const [bat, net, timers] = [
+      await readBatteryLine(),
+      readNetworkLine(ctx),
+      formatTimersBlock(ctx.reminders),
+    ];
     const openTasks = loadLocalTasks().filter((t) => t.kind === "task" && !t.done).length;
     const reply = [
       `**System Status (0 LLM credits)**`,

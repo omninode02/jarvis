@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AlarmClock, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
 import { LiveMode } from "@/components/Live/LiveMode";
@@ -30,6 +31,7 @@ import {
   requestDesktopAlertPermission,
   sendDesktopAlert,
   playAlertChime,
+  playAlarmPulse,
 } from "@/hooks/useReminders";
 import { useAuth } from "@/hooks/useAuth";
 import { useWakeWord } from "@/hooks/useWakeWord";
@@ -152,9 +154,7 @@ export const Route = createFileRoute("/app")({
     links: [{ rel: "canonical", href: "https://jarvizz-ai.vercel.app/app" }],
   }),
   validateSearch: (search: Record<string, unknown>): { openSettings?: string } =>
-    typeof search["openSettings"] === "string"
-      ? { openSettings: search["openSettings"] }
-      : {},
+    typeof search["openSettings"] === "string" ? { openSettings: search["openSettings"] } : {},
   component: Index,
 });
 
@@ -347,12 +347,28 @@ function Index() {
     setFiredAlerts((list) => [...list.filter((x) => x.id !== r.id), r]);
     push("assistant", line);
     playAlertChime();
-    sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Reminder", r.text, r.id);
+    playAlarmPulse();
+    sendDesktopAlert(isTimer ? "Focus Timer Complete" : "Jarvis Alarm & Reminder", r.text, r.id);
     say(line);
     toast.success(isTimer ? `Timer complete: ${r.text}` : `Reminder: ${r.text}`, {
       duration: 15000,
     });
   }, scopeKey);
+
+  // Repeat alarm pulse every 2.6s while an alarm/timer pop-up is active (auto-stops after 60s or on dismiss/snooze).
+  useEffect(() => {
+    if (firedAlerts.length === 0) return;
+    const interval = window.setInterval(() => {
+      playAlarmPulse();
+    }, 2600);
+    const safetyStop = window.setTimeout(() => {
+      window.clearInterval(interval);
+    }, 60_000);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(safetyStop);
+    };
+  }, [firedAlerts.length]);
 
   // Blink browser tab title when any reminder/timer alert awaits acknowledgement.
   useEffect(() => {
@@ -1074,7 +1090,16 @@ function Index() {
     }
     const timer = setTimeout(() => setApiKeyGuideOpen(true), 450);
     return () => clearTimeout(timer);
-  }, [booting, desktopPopout, hasPersonalApiKey, initialSettingsTab, isPopupWindow, loaded, ready, scopeKey]);
+  }, [
+    booting,
+    desktopPopout,
+    hasPersonalApiKey,
+    initialSettingsTab,
+    isPopupWindow,
+    loaded,
+    ready,
+    scopeKey,
+  ]);
 
   // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
   const wake = useWakeWord({
@@ -1423,7 +1448,7 @@ function Index() {
           pipWindow.document.body,
         )}
 
-      <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-3 sm:px-6">
+      <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-2.5 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:px-6">
         <Header
           assistantName={settings.assistantName}
           onOpenSettings={() => {
@@ -1529,7 +1554,13 @@ function Index() {
           </div>
 
           <section className="flex shrink-0 flex-col items-center justify-center xl:h-full xl:min-h-0">
-            <div className="grid shrink-0 place-items-center scale-90 sm:scale-100">
+            <div
+              className={`grid shrink-0 place-items-center transition-transform duration-300 ${
+                messages.length > 0 && !chatMinimized
+                  ? "-my-6 scale-[0.72] sm:my-0 sm:scale-100"
+                  : "scale-90 sm:scale-100"
+              }`}
+            >
               <OrbLaunchRing
                 onLaunch={(_key, label, url) => {
                   const opened = launch(url);
@@ -1549,10 +1580,14 @@ function Index() {
                 />
               </OrbLaunchRing>
             </div>
-            <h2 className="mt-1 font-display text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+            <h2 className="mt-1 font-display text-base font-semibold tracking-tight text-foreground sm:text-xl">
               {greeting}, <span className="text-[color:var(--neon)]">{settings.userName}</span>
             </h2>
-            <p className="mt-1 mb-2.5 flex items-center gap-1.5 text-[0.68rem] font-medium tracking-wider text-muted-foreground uppercase">
+            <p
+              className={`mt-1 mb-2 items-center gap-1.5 text-[0.68rem] font-medium tracking-wider text-muted-foreground uppercase ${
+                messages.length > 0 && !chatMinimized ? "hidden sm:flex" : "flex"
+              }`}
+            >
               <span>{subtitle}</span>
               {settings.wakeWord && (
                 <span
@@ -1611,7 +1646,7 @@ function Index() {
                 onRun={(command) => submitRef.current(command)}
                 onDismissReminder={reminders.remove}
               />
-              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+              <div className="mt-2 flex w-full items-center gap-1.5 overflow-x-auto pb-1 sm:mt-2.5 sm:flex-wrap sm:justify-center sm:overflow-visible sm:pb-0">
                 {[
                   { label: "System Status", cmd: "Check system status" },
                   { label: "25m Focus", cmd: "Set a 25 minute focus timer" },
@@ -1622,7 +1657,7 @@ function Index() {
                     key={chip.label}
                     type="button"
                     onClick={() => void submitRef.current(chip.cmd)}
-                    className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[0.62rem] text-muted-foreground transition hover:border-[color:var(--neon)]/45 hover:bg-[color:var(--neon)]/10 hover:text-foreground"
+                    className="shrink-0 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[0.62rem] text-muted-foreground transition hover:border-[color:var(--neon)]/45 hover:bg-[color:var(--neon)]/10 hover:text-foreground"
                   >
                     {chip.label}
                   </button>
@@ -1833,6 +1868,73 @@ function Index() {
           voice.speak("Voice module online. Standing by for your command.", uri);
         }}
       />
+
+      {firedAlerts.length > 0 && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-label="Active alarm and reminder notification"
+          className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-[95] mx-auto flex max-w-md flex-col gap-2.5 rounded-2xl border border-[color:var(--neon)]/60 bg-[rgba(10,14,22,0.96)] p-4 text-foreground shadow-[0_20px_55px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:inset-x-auto sm:top-5 sm:right-5 sm:w-[400px]"
+        >
+          {firedAlerts.map((alert) => (
+            <div key={alert.id} className="flex flex-col gap-3">
+              <div className="flex items-start gap-3">
+                <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-[color:var(--neon)]/40 bg-[color:var(--neon)]/15 text-[color:var(--neon)] animate-pulse">
+                  <AlarmClock className="size-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[0.65rem] tracking-[0.2em] text-[color:var(--neon)] uppercase">
+                    {alert.kind === "timer" ? "Focus Timer Complete" : "Jarvis Alarm · Due Now"}
+                  </div>
+                  <p className="mt-0.5 text-sm font-semibold leading-snug text-foreground">
+                    {alert.text}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiredAlerts((list) => list.filter((x) => x.id !== alert.id));
+                    const nextAt = Date.now() + 5 * 60_000;
+                    reminders.add(alert.text, nextAt, {
+                      kind: alert.kind ?? "reminder",
+                      ...(alert.kind === "timer" ? { durationMs: 5 * 60_000 } : {}),
+                    });
+                    toast.info(`Snoozed "${alert.text}" for 5 minutes.`);
+                  }}
+                  className="min-h-9 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 font-mono text-xs text-foreground transition hover:border-white/30"
+                >
+                  +5m Snooze
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFiredAlerts((list) => list.filter((x) => x.id !== alert.id));
+                    const nextAt = Date.now() + 10 * 60_000;
+                    reminders.add(alert.text, nextAt, {
+                      kind: alert.kind ?? "reminder",
+                      ...(alert.kind === "timer" ? { durationMs: 10 * 60_000 } : {}),
+                    });
+                    toast.info(`Snoozed "${alert.text}" for 10 minutes.`);
+                  }}
+                  className="min-h-9 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 font-mono text-xs text-foreground transition hover:border-white/30"
+                >
+                  +10m Snooze
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiredAlerts((list) => list.filter((x) => x.id !== alert.id))}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[color:var(--neon)] px-3.5 py-1.5 font-mono text-xs font-semibold text-black transition hover:opacity-90"
+                >
+                  <VolumeX className="size-3.5" />
+                  Stop Alarm
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
