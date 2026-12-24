@@ -166,12 +166,20 @@ export function useVoice({
   const startMeter = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
       });
       streamRef.current = stream;
       const Ctx = window.AudioContext ?? (window as SpeechWindow).webkitAudioContext;
       if (!Ctx) throw new Error("AudioContext unavailable");
       const ctx: AudioContext = new Ctx();
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
       ctxRef.current = ctx;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -190,7 +198,7 @@ export function useVoice({
 
         const rec = mediaRecorderRef.current;
         if (rec && rec.state === "recording") {
-          if (rms > 0.018) {
+          if (rms > 0.008) {
             heardSpeechRef.current = true;
             if (silenceTimerRef.current) {
               clearTimeout(silenceTimerRef.current);
@@ -202,7 +210,7 @@ export function useVoice({
               if (mediaRecorderRef.current?.state === "recording") {
                 mediaRecorderRef.current.stop();
               }
-            }, 1350);
+            }, 1100);
           }
         }
 
@@ -496,7 +504,7 @@ export function useVoice({
     let recorder: MediaRecorder;
     try {
       recorder = mimeType
-        ? new MediaRecorder(streamRef.current, { mimeType })
+        ? new MediaRecorder(streamRef.current, { mimeType, audioBitsPerSecond: 64000 })
         : new MediaRecorder(streamRef.current);
     } catch {
       cbRef.current.onError?.("Audio recording is unsupported on this device.");
@@ -523,7 +531,7 @@ export function useVoice({
       releaseMic("dictation");
 
       const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size < 1200) {
+      if (blob.size < 400) {
         cbRef.current.onInterim?.("");
         return;
       }
@@ -535,6 +543,9 @@ export function useVoice({
       if (apiKeysRef.current?.["groq"]) form.append("groqKey", apiKeysRef.current["groq"]);
       if (apiKeysRef.current?.["openai"]) form.append("openaiKey", apiKeysRef.current["openai"]);
       if (apiKeysRef.current?.["gemini"]) form.append("geminiKey", apiKeysRef.current["gemini"]);
+      if (apiKeysRef.current?.["openrouter"]) {
+        form.append("openrouterKey", apiKeysRef.current["openrouter"]);
+      }
 
       void fetch("/api/transcribe", { method: "POST", body: form })
         .then(async (res) => {
@@ -542,7 +553,7 @@ export function useVoice({
           if (!res.ok) {
             cbRef.current.onError?.(
               data.error ||
-                "Voice transcription failed. Add a Gemini, Groq, or OpenAI key in Settings -> AI & Keys.",
+                "Voice transcription failed. Add any supported API key (Gemini, Groq, OpenRouter, or OpenAI) in Settings -> AI & Keys.",
             );
             cbRef.current.onInterim?.("");
             return;

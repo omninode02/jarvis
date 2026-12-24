@@ -27,7 +27,7 @@ let liveEyeWin = null;
 let tray = null;
 let isQuitting = false;
 let popoutMode = false;
-let popoutOnExit = true;
+let popoutOnExit = false;
 let savedBounds = null;
 let activeShortcut = "CommandOrControl+Shift+J";
 const START_HIDDEN = process.argv.includes("--hidden");
@@ -361,11 +361,8 @@ app.on("second-instance", () => {
     return;
   }
   if (mainWin.isMinimized()) mainWin.restore();
-  if (!mainWin.isVisible() || popoutMode) enterPopout(true);
-  else {
-    mainWin.show();
-    mainWin.focus();
-  }
+  mainWin.show();
+  mainWin.focus();
 });
 
 function getAutoLaunch() {
@@ -513,8 +510,17 @@ function rebuildTrayMenu() {
   const gStatus = getGestureStatus();
   const menu = Menu.buildFromTemplate([
     { label: "Voice Activate (" + activeShortcut + ")", click: () => triggerGlobalVoice() },
-    { label: "Pop Out Over Windows", click: () => enterPopout(true) },
-    { label: "Show Full J.A.R.V.I.S.", click: () => exitPopout() },
+    {
+      label: "Show J.A.R.V.I.S.",
+      click: () => {
+        if (!mainWin || mainWin.isDestroyed()) createWindow();
+        else {
+          if (mainWin.isMinimized()) mainWin.restore();
+          mainWin.show();
+          mainWin.focus();
+        }
+      },
+    },
     { type: "separator" },
     {
       label: gStatus.starting
@@ -561,13 +567,9 @@ function createTray() {
       createWindow();
       return;
     }
-    if (!mainWin.isVisible()) {
-      enterPopout(true);
-    } else if (popoutMode) {
-      exitPopout();
-    } else {
-      mainWin.focus();
-    }
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
   });
   rebuildTrayMenu();
 }
@@ -592,16 +594,11 @@ function createWindow() {
   });
   mainWin = win;
 
-  // Closing the window keeps Jarvis accessible as a floating pop-out over other apps
-  // unless Quit was requested from the system tray.
+  // Keep normal window minimize/close behavior (never shrink into a small square pop-up).
   win.on("close", (e) => {
     if (!isQuitting && popoutOnExit) {
       e.preventDefault();
-      if (popoutMode) {
-        win.hide();
-      } else {
-        enterPopout(false);
-      }
+      win.hide();
     }
   });
 

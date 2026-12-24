@@ -151,7 +151,7 @@ const DEFAULTS: AssistantSettings = {
   webSearchEnabled: false,
   searchApiKey: "",
   voiceShortcut: "CommandOrControl+Shift+J",
-  popoutOnExit: true,
+  popoutOnExit: false,
   launchOnBoot: false,
   gestureSpeech: true,
 };

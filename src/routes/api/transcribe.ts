@@ -14,6 +14,14 @@ function audioExtension(mimeRaw: string): string {
   return "webm";
 }
 
+function blobToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 async function transcribeWithWhisper(
   provider: string,
   url: string,
@@ -53,7 +61,7 @@ async function transcribeWithWhisper(
         ok: false,
         status: 429,
         message:
-          "OpenAI has no remaining credits. Add a free Groq or Gemini API key in Settings -> AI & Keys.",
+          "OpenAI has no remaining credits. Add a free Groq, Gemini, or OpenRouter key in Settings -> AI & Keys.",
       };
     }
     return {
@@ -74,56 +82,120 @@ async function transcribeWithGemini(
   audio: Blob,
   language: string,
 ): Promise<AttemptResult> {
-  const bytes = new Uint8Array(await audio.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  const base64 = btoa(binary);
+  const base64 = blobToBase64(new Uint8Array(await audio.arrayBuffer()));
   const cleanMime = (audio.type || "audio/webm").split(";")[0]?.trim() || "audio/webm";
+  const models = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastStatus = 502;
+  let lastDetail = "";
 
-  let gemRes: Response;
-  try {
-    gemRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: `Transcribe the spoken audio verbatim (language hint: ${language}). Output only the spoken words with no extra commentary.`,
-                },
-                { inlineData: { mimeType: cleanMime, data: base64 } },
-              ],
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(25_000),
-      },
-    );
-  } catch {
-    return { ok: false, status: 502, message: "Could not reach Gemini transcription service." };
+  for (const model of models) {
+    let gemRes: Response;
+    try {
+      gemRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    text: `Transcribe the spoken audio verbatim (language hint: ${language}). Output only the spoken words with no extra commentary.`,
+                  },
+                  { inlineData: { mimeType: cleanMime, data: base64 } },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(25_000),
+        },
+      );
+    } catch {
+      lastStatus = 502;
+      lastDetail = "Could not reach Gemini transcription service.";
+      continue;
+    }
+
+    if (!gemRes.ok) {
+      lastStatus = gemRes.status;
+      lastDetail = await gemRes.text().catch(() => "");
+      if (gemRes.status === 404) continue;
+      break;
+    }
+
+    const gemData = (await gemRes.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = (gemData.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
+    return { ok: true, text, provider: "Gemini" };
   }
 
-  if (!gemRes.ok) {
-    const detail = await gemRes.text().catch(() => "");
+  return {
+    ok: false,
+    status: lastStatus,
+    message: `Gemini transcription failed [${lastStatus}]${
+      lastDetail ? `: ${lastDetail.slice(0, 180)}` : ""
+    }`,
+  };
+}
+
+async function transcribeWithOpenRouter(
+  key: string,
+  audio: Blob,
+  language: string,
+): Promise<AttemptResult> {
+  const base64 = blobToBase64(new Uint8Array(await audio.arrayBuffer()));
+  const format = audioExtension(audio.type);
+
+  let res: Response;
+  try {
+    res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.5-flash",
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `Transcribe the spoken audio verbatim (language hint: ${language}). Output only the spoken words with no extra commentary.`,
+              },
+              {
+                type: "input_audio",
+                input_audio: { data: base64, format },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    return { ok: false, status: 502, message: "Could not reach OpenRouter transcription service." };
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
     return {
       ok: false,
-      status: gemRes.status,
-      message: `Gemini transcription failed [${gemRes.status}]${
+      status: res.status,
+      message: `OpenRouter transcription failed [${res.status}]${
         detail ? `: ${detail.slice(0, 180)}` : ""
       }`,
     };
   }
 
-  const gemData = (await gemRes.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
   };
-  const text = (gemData.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
-  return { ok: true, text, provider: "Gemini" };
+  const text = (data.choices?.[0]?.message?.content ?? "").trim();
+  return { ok: true, text, provider: "OpenRouter" };
 }
 
 export const Route = createFileRoute("/api/transcribe")({
@@ -155,6 +227,8 @@ export const Route = createFileRoute("/api/transcribe")({
         const groqKey = String(form.get("groqKey") || "").trim() || process.env["GROQ_API_KEY"];
         const geminiKey =
           String(form.get("geminiKey") || "").trim() || process.env["GEMINI_API_KEY"];
+        const openrouterKey =
+          String(form.get("openrouterKey") || "").trim() || process.env["OPENROUTER_API_KEY"];
         const openaiKey =
           String(form.get("openaiKey") || "").trim() || process.env["OPENAI_API_KEY"];
 
@@ -174,6 +248,9 @@ export const Route = createFileRoute("/api/transcribe")({
         if (geminiKey) {
           attempts.push(() => transcribeWithGemini(geminiKey, audio, language));
         }
+        if (openrouterKey) {
+          attempts.push(() => transcribeWithOpenRouter(openrouterKey, audio, language));
+        }
         if (openaiKey) {
           attempts.push(() =>
             transcribeWithWhisper(
@@ -191,7 +268,7 @@ export const Route = createFileRoute("/api/transcribe")({
           return Response.json(
             {
               error:
-                "Mic transcription needs a Gemini, Groq, or OpenAI API key in Settings -> AI & Keys.",
+                "Mic transcription needs any one API key (Gemini, Groq, OpenRouter, or OpenAI) in Settings -> AI & Keys.",
             },
             { status: 503 },
           );
