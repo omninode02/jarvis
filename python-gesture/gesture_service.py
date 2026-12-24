@@ -128,6 +128,7 @@ def dispatch_action(
 def start_stdin_listener(
     stop_event: threading.Event,
     paused_flag: list[bool],
+    preview_flag: list[bool],
     speaker: GestureSpeaker | None,
 ) -> None:
     """Reads simple NDJSON/text commands from Electron stdin without blocking the video loop."""
@@ -148,6 +149,12 @@ def start_stdin_listener(
             elif cmd == "resume":
                 paused_flag[0] = False
                 emit("status", paused=False)
+            elif cmd == "preview_on":
+                preview_flag[0] = True
+                emit("status", preview=True)
+            elif cmd == "preview_off":
+                preview_flag[0] = False
+                emit("status", preview=False)
             elif cmd == "mute" and speaker is not None:
                 speaker.set_muted(True)
                 emit("status", muted=True)
@@ -178,7 +185,9 @@ def run_service(args: argparse.Namespace) -> int:
     landmarker: vision.HandLandmarker | None = None
     stop_event = threading.Event()
     paused_flag = [False]
-    start_stdin_listener(stop_event, paused_flag, speaker)
+    preview_flag = [bool(args.preview)]
+    was_preview = preview_flag[0]
+    start_stdin_listener(stop_event, paused_flag, preview_flag, speaker)
 
     try:
         model_path = ensure_model(Path(args.model))
@@ -229,8 +238,37 @@ def run_service(args: argparse.Namespace) -> int:
 
             result = landmarker.detect_for_video(mp_image, ts_ms)
             landmarks = result.hand_landmarks[0] if result.hand_landmarks else None
-            for gesture_event in machine.update(landmarks, time.monotonic()):
+            emitted = machine.update(landmarks, time.monotonic())
+            for gesture_event in emitted:
                 dispatch_action(gesture_event, speaker, args.dry_run_actions)
+
+            if preview_flag[0]:
+                was_preview = True
+                vis = cv2.flip(frame, 1)
+                h, w = vis.shape[:2]
+                if landmarks:
+                    for lm in landmarks:
+                        cx = int((1.0 - lm.x) * w)
+                        cy = int(lm.y * h)
+                        cv2.circle(vis, (cx, cy), 4, (34, 211, 238), -1)
+                label_text = emitted[-1].label if emitted else "Tracking..."
+                cv2.putText(
+                    vis,
+                    label_text,
+                    (14, 30),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.75,
+                    (34, 211, 238),
+                    2,
+                )
+                cv2.imshow("J.A.R.V.I.S. Hand Vision", vis)
+                if (cv2.waitKey(1) & 0xFF) == 27:
+                    preview_flag[0] = False
+                    was_preview = False
+                    cv2.destroyAllWindows()
+            elif was_preview:
+                was_preview = False
+                cv2.destroyAllWindows()
 
             elapsed = time.monotonic() - loop_start
             if elapsed < frame_interval:
@@ -245,6 +283,8 @@ def run_service(args: argparse.Namespace) -> int:
             cap.release()
         if speaker is not None:
             speaker.close()
+        if preview_flag[0]:
+            cv2.destroyAllWindows()
         emit("stopped")
 
 
@@ -262,6 +302,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--permission-granted",
         action="store_true",
         help="Indicates Electron or caller already obtained explicit camera consent",
+    )
+    parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="Show a mirrored calibration window with hand landmarks",
     )
     parser.add_argument("--no-tts", action="store_true", help="Disable spoken gesture readouts")
     parser.add_argument(

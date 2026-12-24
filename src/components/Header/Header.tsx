@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
+import { Hand, Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
 import { HAS_EXTERNAL_MOBILE_DOWNLOAD, MOBILE_DOWNLOAD_URL } from "@/lib/download";
 
 type Props = {
   assistantName: string;
   onOpenSettings?: () => void;
   onOpenLeftDrawer?: () => void;
+  isDesktop?: boolean;
+  gestureActive?: boolean;
+  onToggleGesture?: () => void;
   signedIn: boolean;
   accountLabel?: string | undefined;
   onSignIn: () => void;
@@ -16,6 +19,9 @@ export function Header({
   assistantName,
   onOpenSettings,
   onOpenLeftDrawer,
+  isDesktop = false,
+  gestureActive = false,
+  onToggleGesture,
   signedIn,
   accountLabel,
   onSignIn,
@@ -68,6 +74,28 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {isDesktop && onToggleGesture && (
+          <button
+            type="button"
+            onClick={onToggleGesture}
+            title={
+              gestureActive
+                ? "Hand Gestures Active — click to disable"
+                : "Enable Webcam Hand Gestures (Desktop)"
+            }
+            aria-label="Toggle webcam hand gestures"
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition ${
+              gestureActive
+                ? "border-emerald-400/50 bg-emerald-400/15 text-emerald-200 shadow-[0_0_16px_-4px_rgba(52,211,153,0.65)]"
+                : "border-border bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:bg-white/[0.07] hover:text-foreground"
+            }`}
+          >
+            <Hand
+              className={`size-3.5 ${gestureActive ? "text-emerald-300" : "text-[color:var(--neon)]"}`}
+            />
+            <span className="hidden md:inline">{gestureActive ? "Gestures On" : "Gestures"}</span>
+          </button>
+        )}
         {HAS_EXTERNAL_MOBILE_DOWNLOAD ? (
           <a
             href={MOBILE_DOWNLOAD_URL}

@@ -1640,6 +1640,9 @@ function Index() {
             setSettingsOpen(true);
           }}
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
+          isDesktop={isDesktopApp}
+          gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
+          onToggleGesture={() => void toggleGestureVision()}
           signedIn={signedIn}
           accountLabel={signedIn ? (user?.email ?? undefined) : operatorProfiles.activeProfile.name}
           onSignIn={() => setAuthOpen(true)}
