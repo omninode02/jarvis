@@ -48,8 +48,12 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      (globalThis as Record<string, unknown>)["__env__"] = env;
       if (new URL(request.url).pathname === "/api/live") {
-        return await handleLiveRequest(request);
+        return await handleLiveRequest(
+          request,
+          ctx as { waitUntil?: (task: Promise<unknown>) => void } | undefined,
+        );
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

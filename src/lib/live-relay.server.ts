@@ -108,10 +108,14 @@ function workerSocket(socket: WorkerSocket): LiveSocket {
   };
 }
 
-export async function handleLiveRequest(request: Request): Promise<Response> {
+export async function handleLiveRequest(
+  request: Request,
+  ctx?: { waitUntil?: (task: Promise<unknown>) => void },
+): Promise<Response> {
   const rejected = validateLiveUpgrade(request);
   if (rejected) return rejected;
-  const waitUntil = (request as Request & Partial<LiveExecutionContext>).waitUntil;
+  const waitUntil =
+    ctx?.waitUntil?.bind(ctx) ?? (request as Request & Partial<LiveExecutionContext>).waitUntil;
   if (!waitUntil) return new Response("Live runtime unavailable", { status: 503 });
   const limited = await enforceRateLimit(request, {
     binding: "LIVE_RATE_LIMITER",

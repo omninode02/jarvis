@@ -1330,6 +1330,21 @@ function Index() {
         onOpen={() => setLiveOpen(true)}
         onClose={() => setLiveOpen(false)}
         hue={settings.orbHue}
+        voice={{
+          listening: voice.listening,
+          speaking: voice.speaking,
+          level: voice.level,
+          startListening: voice.startListening,
+          stopListening: voice.stopListening,
+          stopSpeaking: voice.stopSpeaking,
+        }}
+        busy={busy}
+        lastUserText={[...messages].reverse().find((m) => m.role === "user")?.content ?? ""}
+        lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
+        onSendTurn={(text) => void submit(text)}
+        onLiveChange={(isLive) => {
+          if (isLive) setConvo(false);
+        }}
       />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
