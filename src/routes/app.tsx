@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlarmClock, BellRing, Volume2, VolumeX } from "lucide-react";
+import { AlarmClock, BellRing, Radio, Timer, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
+import { CrispPlayer } from "@/components/Player/CrispPlayer";
 import { LiveMode } from "@/components/Live/LiveMode";
 import { LeftSidebar, type LeftQuickAction } from "@/components/Sidebar/LeftSidebar";
 import { type AiStats } from "@/components/Stats/StatsSidebar";
@@ -1734,7 +1735,68 @@ function Index() {
             />
           </div>
 
-          <section className="flex shrink-0 flex-col items-center justify-center xl:h-full xl:min-h-0">
+          {/* Minimalist Mobile Edition Header & Player (never overlaps Desktop HUD) */}
+          <section className="flex shrink-0 flex-col gap-2 md:hidden">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 backdrop-blur-md">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={`size-3 shrink-0 rounded-full ${
+                    orbState === "speaking"
+                      ? "bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.9)] animate-pulse"
+                      : orbState === "thinking"
+                        ? "bg-violet-400 shadow-[0_0_12px_rgba(167,139,250,0.9)] animate-pulse"
+                        : orbState === "listening"
+                          ? "bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.9)] animate-pulse"
+                          : "bg-emerald-400/80 shadow-[0_0_8px_rgba(52,211,153,0.6)]"
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="truncate font-display text-sm font-semibold text-foreground">
+                    {greeting},{" "}
+                    <span className="text-[color:var(--neon)]">{settings.userName}</span>
+                  </p>
+                  <p className="truncate font-mono text-[0.6rem] tracking-wider text-muted-foreground uppercase">
+                    {subtitle}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void submitRef.current("Set a 25 minute focus timer")}
+                  title="Start 25m Focus Timer"
+                  aria-label="Start 25m Focus Timer"
+                  className="grid size-8 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition hover:text-foreground"
+                >
+                  <Timer className="size-3.5 text-[color:var(--neon)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLiveOpen(true)}
+                  title="Open Live Mode"
+                  aria-label="Open Live Mode"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-400/15 px-2.5 font-mono text-[0.62rem] font-semibold text-cyan-200 uppercase"
+                >
+                  <Radio className="size-3" />
+                  Live
+                </button>
+              </div>
+            </div>
+
+            <CrispPlayer
+              compact
+              speaking={voice.speaking}
+              lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content}
+              onReplayVoice={() => {
+                const last = [...messages].reverse().find((m) => m.role === "assistant")?.content;
+                if (last) say(last);
+              }}
+              onStopVoice={() => voice.stopSpeaking()}
+            />
+          </section>
+
+          {/* Desktop Center HUD (hidden on <md so mobile stays minimalist) */}
+          <section className="hidden shrink-0 flex-col items-center justify-center md:flex xl:h-full xl:min-h-0">
             <div
               className={`grid shrink-0 place-items-center transition-transform duration-300 ${
                 messages.length > 0 && !chatMinimized
@@ -1846,6 +1908,19 @@ function Index() {
                     {chip.label}
                   </button>
                 ))}
+              </div>
+              <div className="mt-3 w-full">
+                <CrispPlayer
+                  speaking={voice.speaking}
+                  lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content}
+                  onReplayVoice={() => {
+                    const last = [...messages]
+                      .reverse()
+                      .find((m) => m.role === "assistant")?.content;
+                    if (last) say(last);
+                  }}
+                  onStopVoice={() => voice.stopSpeaking()}
+                />
               </div>
             </div>
             <p className="hidden flex-wrap items-center justify-center gap-x-2 pt-3 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:flex">

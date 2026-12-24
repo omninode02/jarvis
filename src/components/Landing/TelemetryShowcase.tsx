@@ -19,12 +19,19 @@ import {
   PictureInPicture2,
   Radio,
   ShieldCheck,
+  Smartphone,
   TerminalSquare,
   Volume2,
   Waypoints,
 } from "lucide-react";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
-import { HAS_DIRECT_INSTALLER, SOURCE_ARCHIVE_URL, WINDOWS_DOWNLOAD_URL } from "@/lib/download";
+import {
+  HAS_DIRECT_INSTALLER,
+  HAS_EXTERNAL_MOBILE_DOWNLOAD,
+  MOBILE_DOWNLOAD_URL,
+  SOURCE_ARCHIVE_URL,
+  WINDOWS_DOWNLOAD_URL,
+} from "@/lib/download";
 
 type VoiceTabId = "live-relay" | "fallback-chain" | "memory-search";
 
@@ -434,6 +441,26 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                 <FileArchive className="size-4 text-cyan-300" aria-hidden="true" />
                 Download Source (.zip)
               </a>
+
+              {HAS_EXTERNAL_MOBILE_DOWNLOAD ? (
+                <a
+                  href={MOBILE_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/12 px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
+                >
+                  <Smartphone className="size-4 text-emerald-300" aria-hidden="true" />
+                  Mobile Edition
+                </a>
+              ) : (
+                <Link
+                  to="/mobile"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/12 px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
+                >
+                  <Smartphone className="size-4 text-emerald-300" aria-hidden="true" />
+                  Mobile Edition (Android / iOS)
+                </Link>
+              )}
 
               {pwa.canInstall && (
                 <button

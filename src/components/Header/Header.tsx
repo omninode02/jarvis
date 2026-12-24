@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { Settings, LogIn, LogOut, PanelLeft } from "lucide-react";
+import { Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
+import { HAS_EXTERNAL_MOBILE_DOWNLOAD, MOBILE_DOWNLOAD_URL } from "@/lib/download";
 
 type Props = {
   assistantName: string;
@@ -67,6 +68,29 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {HAS_EXTERNAL_MOBILE_DOWNLOAD ? (
+          <a
+            href={MOBILE_DOWNLOAD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Download Mobile Edition"
+            aria-label="Download Mobile Edition"
+            className={pillBtn}
+          >
+            <Smartphone className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden md:inline">Mobile</span>
+          </a>
+        ) : (
+          <Link
+            to="/mobile"
+            title="Get Mobile Edition (Android & iOS)"
+            aria-label="Get Mobile Edition"
+            className={pillBtn}
+          >
+            <Smartphone className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden md:inline">Mobile</span>
+          </Link>
+        )}
         {signedIn ? (
           <button
             type="button"
