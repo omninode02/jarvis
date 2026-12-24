@@ -450,7 +450,7 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/12 px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
                 >
                   <Smartphone className="size-4 text-emerald-300" aria-hidden="true" />
-                  Mobile Edition
+                  Download for Mobile
                 </a>
               ) : (
                 <Link
@@ -458,7 +458,7 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                   className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/12 px-4 py-2.5 font-mono text-xs font-medium tracking-wider text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
                 >
                   <Smartphone className="size-4 text-emerald-300" aria-hidden="true" />
-                  Mobile Edition (Android / iOS)
+                  Download for Mobile
                 </Link>
               )}
 

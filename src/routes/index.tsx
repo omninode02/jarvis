@@ -388,10 +388,10 @@ function LandingPage() {
 
                 <Link
                   to="/mobile"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/10 px-4 py-3 font-mono text-xs font-medium tracking-[0.12em] text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
+                  className="inline-flex min-h-[48px] items-center gap-2 rounded-md border border-emerald-400/45 bg-emerald-400/10 px-5 py-3 font-mono text-xs font-medium tracking-[0.12em] text-emerald-200 uppercase transition hover:border-emerald-300 hover:bg-emerald-400/20"
                 >
                   <Smartphone className="size-4" aria-hidden="true" />
-                  Mobile App
+                  Download for Mobile
                 </Link>
 
                 <Link
@@ -482,9 +482,9 @@ function LandingPage() {
             </a>
             <Link
               to="/mobile"
-              className="font-mono text-xs tracking-wider text-cyan-200 uppercase transition hover:text-white"
+              className="font-mono text-xs tracking-wider text-emerald-300 uppercase transition hover:text-emerald-200"
             >
-              Mobile App
+              Download Mobile
             </Link>
             <Link
               to="/ollama-guide"
