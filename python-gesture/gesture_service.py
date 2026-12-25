@@ -66,6 +66,7 @@ def open_camera(camera_index: int) -> cv2.VideoCapture | None:
     for backend in backends:
         cap = cv2.VideoCapture(camera_index, backend)
         if cap.isOpened():
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
             ok, _ = cap.read()
@@ -256,10 +257,20 @@ def run_service(args: argparse.Namespace) -> int:
                 vis = cv2.flip(frame, 1)
                 h, w = vis.shape[:2]
                 if landmarks:
-                    for lm in landmarks:
-                        cx = int((1.0 - lm.x) * w)
-                        cy = int(lm.y * h)
-                        cv2.circle(vis, (cx, cy), 4, (34, 211, 238), -1)
+                    connections = (
+                        (0, 1), (1, 2), (2, 3), (3, 4),
+                        (0, 5), (5, 6), (6, 7), (7, 8),
+                        (0, 9), (9, 10), (10, 11), (11, 12),
+                        (0, 13), (13, 14), (14, 15), (15, 16),
+                        (0, 17), (17, 18), (18, 19), (19, 20),
+                        (5, 9), (9, 13), (13, 17),
+                    )
+                    pts_px = [(int((1.0 - lm.x) * w), int(lm.y * h)) for lm in landmarks]
+                    for a, b in connections:
+                        cv2.line(vis, pts_px[a], pts_px[b], (14, 165, 233), 2)
+                    for idx, (cx, cy) in enumerate(pts_px):
+                        color = (52, 211, 153) if idx in {4, 8, 12, 16, 20} else (34, 211, 238)
+                        cv2.circle(vis, (cx, cy), 5 if idx in {4, 8, 12, 16, 20} else 3, color, -1)
                 label_text = emitted[-1].label if emitted else "Tracking..."
                 cv2.putText(
                     vis,
@@ -491,7 +502,8 @@ def run_self_test(args: argparse.Namespace) -> int:
     m = GestureStateMachine()
     ev_start = m.update(_sim_hand(index_open=True, pinky_open=True), 1.0)
     ev_move = m.update(_sim_hand(index_open=True, pinky_open=True, x_shift=0.10), 1.1)
-    ev_end = m.update(_sim_hand(index_open=True), 1.2)
+    m.update(_sim_hand(index_open=True), 1.2)
+    ev_end = m.update(_sim_hand(index_open=True), 1.3)
     checks.append(
         {
             "name": "Index + Pinky (Drag & Move)",

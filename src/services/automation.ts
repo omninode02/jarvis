@@ -1,4 +1,9 @@
-export type AutomationResult = { url: string; reply: string; label?: string } | null;
+export type AutomationResult = {
+  url: string;
+  reply: string;
+  label?: string;
+  siteKey?: string;
+} | null;
 
 type Site = { url: string; label: string; search?: (q: string) => string };
 
@@ -18,7 +23,11 @@ const SITES: Record<string, Site> = {
     label: "ChatGPT",
     search: (q) => `https://chatgpt.com/?q=${encodeURIComponent(q)}`,
   },
-  github: { url: "https://github.com", label: "GitHub" },
+  github: {
+    url: "https://github.com",
+    label: "GitHub",
+    search: (q) => `https://github.com/search?q=${encodeURIComponent(q)}`,
+  },
   spotify: {
     url: "https://open.spotify.com",
     label: "Spotify",
@@ -26,20 +35,56 @@ const SITES: Record<string, Site> = {
   },
   gmail: { url: "https://mail.google.com", label: "Gmail" },
   mail: { url: "https://mail.google.com", label: "Gmail" },
-  netflix: { url: "https://www.netflix.com", label: "Netflix" },
+  netflix: {
+    url: "https://www.netflix.com",
+    label: "Netflix",
+    search: (q) => `https://www.netflix.com/search?q=${encodeURIComponent(q)}`,
+  },
   primevideo: { url: "https://www.primevideo.com", label: "Prime Video" },
   hotstar: { url: "https://www.hotstar.com", label: "Hotstar" },
-  amazon: { url: "https://www.amazon.in", label: "Amazon" },
-  flipkart: { url: "https://www.flipkart.com", label: "Flipkart" },
+  amazon: {
+    url: "https://www.amazon.in",
+    label: "Amazon",
+    search: (q) => `https://www.amazon.in/s?k=${encodeURIComponent(q)}`,
+  },
+  flipkart: {
+    url: "https://www.flipkart.com",
+    label: "Flipkart",
+    search: (q) => `https://www.flipkart.com/search?q=${encodeURIComponent(q)}`,
+  },
   discord: { url: "https://discord.com/app", label: "Discord" },
   instagram: { url: "https://www.instagram.com", label: "Instagram" },
   facebook: { url: "https://www.facebook.com", label: "Facebook" },
-  reddit: { url: "https://www.reddit.com", label: "Reddit" },
-  linkedin: { url: "https://www.linkedin.com", label: "LinkedIn" },
-  x: { url: "https://x.com", label: "X" },
-  twitter: { url: "https://x.com", label: "X" },
-  maps: { url: "https://maps.google.com", label: "Google Maps" },
-  googlemaps: { url: "https://maps.google.com", label: "Google Maps" },
+  reddit: {
+    url: "https://www.reddit.com",
+    label: "Reddit",
+    search: (q) => `https://www.reddit.com/search/?q=${encodeURIComponent(q)}`,
+  },
+  linkedin: {
+    url: "https://www.linkedin.com",
+    label: "LinkedIn",
+    search: (q) => `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(q)}`,
+  },
+  x: {
+    url: "https://x.com",
+    label: "X",
+    search: (q) => `https://x.com/search?q=${encodeURIComponent(q)}`,
+  },
+  twitter: {
+    url: "https://x.com",
+    label: "X",
+    search: (q) => `https://x.com/search?q=${encodeURIComponent(q)}`,
+  },
+  maps: {
+    url: "https://maps.google.com",
+    label: "Google Maps",
+    search: (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  },
+  googlemaps: {
+    url: "https://maps.google.com",
+    label: "Google Maps",
+    search: (q) => `https://www.google.com/maps/search/${encodeURIComponent(q)}`,
+  },
   whatsapp: { url: "https://web.whatsapp.com", label: "WhatsApp" },
   telegram: { url: "https://web.telegram.org", label: "Telegram" },
   drive: { url: "https://drive.google.com", label: "Google Drive" },
@@ -111,13 +156,17 @@ const norm = (s: string) =>
     .replace(/\s+/g, "")
     .replace(/\.(com|in|org|net|io|dev)$/, "");
 
-function findSite(target: string): Site | null {
+function findSiteEntry(target: string): { key: string; site: Site } | null {
   const key = norm(target);
   if (!key) return null;
   const exact = SITES[key];
-  if (exact) return exact;
+  if (exact) return { key, site: exact };
   const hit = Object.keys(SITES).find((k) => k.includes(key) || key.includes(k));
-  return (hit ? SITES[hit] : null) ?? null;
+  return hit && SITES[hit] ? { key: hit, site: SITES[hit]! } : null;
+}
+
+function findSite(target: string): Site | null {
+  return findSiteEntry(target)?.site ?? null;
 }
 
 export function siteLabel(key: string) {
@@ -128,24 +177,58 @@ export function siteUrl(key: string) {
   return SITES[key]?.url ?? "https://www.google.com";
 }
 
-/** Parse a natural-language command into a browser action. Returns null if not an automation command. */
-export function parseCommand(raw: string): AutomationResult {
+/** Parse a natural-language command into a browser action. Supports chained and follow-up commands. */
+export function parseCommand(
+  raw: string,
+  context?: { activeSiteKey?: string | null },
+): AutomationResult {
   const text = raw
     .trim()
     .toLowerCase()
     .replace(/[.!?]+$/, "");
   if (!text) return null;
 
-  // "play <query> on youtube" / "play <query>"
+  // Chained: "open youtube and search for lo-fi beats" / "open amazon and find keyboard"
+  const chained = text.match(
+    /^(?:open|launch|go to|goto|visit|pull up|switch to)\s+([a-z0-9. ]+?)\s+(?:and|then|,)\s+(?:to\s+)?(?:search|find|look up|play|ask|query|prompt)(?:\s+(?:for|about|to))?\s+(.+)$/,
+  );
+  if (chained?.[1] && chained[2]) {
+    const entry = findSiteEntry(chained[1].trim());
+    const query = chained[2].trim();
+    if (entry) {
+      if (entry.site.search) {
+        return {
+          url: entry.site.search(query),
+          reply: `Opening ${entry.site.label} and searching for "${query}".`,
+          label: entry.site.label,
+          siteKey: entry.key,
+        };
+      }
+      return {
+        url: entry.site.url,
+        reply: `Opening ${entry.site.label}.`,
+        label: entry.site.label,
+        siteKey: entry.key,
+      };
+    }
+  }
+
+  // "play <query> on youtube" / "play <query>" (uses active YouTube/Spotify if opened)
   const play = text.match(/^play\s+(.+?)(?:\s+(?:on|in)\s+(youtube|spotify))?$/);
   if (play) {
     const query = play[1] ?? "";
-    const site = SITES[play[2] ?? "youtube"] ?? SITES["youtube"]!;
+    const targetKey =
+      play[2] ??
+      (context?.activeSiteKey === "spotify" || context?.activeSiteKey === "youtube"
+        ? context.activeSiteKey
+        : "youtube");
+    const site = SITES[targetKey] ?? SITES["youtube"]!;
     if (site?.search)
       return {
         url: site.search(query),
         reply: `Playing "${query}" on ${site.label}.`,
         label: site.label,
+        siteKey: targetKey,
       };
   }
 
@@ -156,20 +239,37 @@ export function parseCommand(raw: string): AutomationResult {
   if (searchMatch) {
     const a = searchMatch[1] ?? "";
     const b = searchMatch[2] ?? "";
-    const siteA = findSite(a);
-    const siteB = findSite(b);
-    if (siteA?.search)
+    const entryA = findSiteEntry(a);
+    const entryB = findSiteEntry(b);
+    if (entryA?.site.search)
       return {
-        url: siteA.search(b),
-        reply: `Searching ${siteA.label} for "${b}".`,
-        label: siteA.label,
+        url: entryA.site.search(b),
+        reply: `Searching ${entryA.site.label} for "${b}".`,
+        label: entryA.site.label,
+        siteKey: entryA.key,
       };
-    if (siteB?.search)
+    if (entryB?.site.search)
       return {
-        url: siteB.search(a),
-        reply: `Searching ${siteB.label} for "${a}".`,
-        label: siteB.label,
+        url: entryB.site.search(a),
+        reply: `Searching ${entryB.site.label} for "${a}".`,
+        label: entryB.site.label,
+        siteKey: entryB.key,
       };
+  }
+
+  // Follow-up search on active site (e.g. after "open youtube", user says "search lo-fi beats")
+  const activeEntry = context?.activeSiteKey
+    ? findSiteEntry(context.activeSiteKey)
+    : null;
+  const followUpSearch = text.match(/^(?:search|look up|find)\s+(?:for\s+)?(?:a\s+video\s+(?:about|of|on)\s+)?(.+)$/);
+  if (followUpSearch?.[1] && activeEntry?.site.search) {
+    const query = followUpSearch[1].trim();
+    return {
+      url: activeEntry.site.search(query),
+      reply: `Searching ${activeEntry.site.label} for "${query}".`,
+      label: activeEntry.site.label,
+      siteKey: activeEntry.key,
+    };
   }
 
   // plain "search <query>" / "google <query>" → Google
@@ -179,6 +279,7 @@ export function parseCommand(raw: string): AutomationResult {
       url: SITES["google"]!.search!(plain[1]),
       reply: `Searching Google for "${plain[1]}".`,
       label: "Google",
+      siteKey: "google",
     };
   }
 
@@ -187,21 +288,35 @@ export function parseCommand(raw: string): AutomationResult {
     /^(?:ask|query|prompt)\s+([a-z0-9 ]+?)\s+(?:to\s+|about\s+|for\s+)?(.+)$/,
   );
   if (askMatch?.[1] && askMatch[2]) {
-    const site = findSite(askMatch[1].trim());
-    if (site) {
-      if (site.search) {
+    const entry = findSiteEntry(askMatch[1].trim());
+    if (entry) {
+      if (entry.site.search) {
         return {
-          url: site.search(askMatch[2].trim()),
-          reply: `Directing you to ${site.label} with your prompt.`,
-          label: site.label,
+          url: entry.site.search(askMatch[2].trim()),
+          reply: `Directing you to ${entry.site.label} with your prompt.`,
+          label: entry.site.label,
+          siteKey: entry.key,
         };
       }
       return {
-        url: site.url,
-        reply: `Directing you to ${site.label}.`,
-        label: site.label,
+        url: entry.site.url,
+        reply: `Directing you to ${entry.site.label}.`,
+        label: entry.site.label,
+        siteKey: entry.key,
       };
     }
+  }
+
+  // Follow-up prompt on active AI/search site (e.g. after "open chatgpt", user says "ask write a poem")
+  const followUpAsk = text.match(/^(?:ask|query|prompt|type)\s+(?:to\s+|about\s+)?(.+)$/);
+  if (followUpAsk?.[1] && activeEntry?.site.search) {
+    const query = followUpAsk[1].trim();
+    return {
+      url: activeEntry.site.search(query),
+      reply: `Sending your prompt to ${activeEntry.site.label}.`,
+      label: activeEntry.site.label,
+      siteKey: activeEntry.key,
+    };
   }
 
   // "open/launch/go to/direct me to/switch to <site>"
@@ -216,8 +331,15 @@ export function parseCommand(raw: string): AutomationResult {
 
     if (/^https?:\/\//.test(target)) return { url: target, reply: `Navigating to ${target}.` };
 
-    const site = findSite(target);
-    if (site) return { url: site.url, reply: `Opening ${site.label}.` };
+    const entry = findSiteEntry(target);
+    if (entry) {
+      return {
+        url: entry.site.url,
+        reply: `Opening ${entry.site.label}.`,
+        label: entry.site.label,
+        siteKey: entry.key,
+      };
+    }
 
     if (/^[\w-]+\.[a-z]{2,}(\/\S*)?$/.test(target)) {
       return { url: `https://${target}`, reply: `Navigating to ${target}.` };

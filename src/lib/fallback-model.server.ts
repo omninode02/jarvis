@@ -105,7 +105,7 @@ const DEFAULT_MODELS: Record<ProviderId, string> = {
 };
 
 /** Combines caller abort with an upstream header timeout so stalled providers fail fast. */
-function upstreamSignal(parent?: AbortSignal, timeoutMs = 10_000) {
+function upstreamSignal(parent?: AbortSignal, timeoutMs = 6_000) {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error("Upstream provider timed out")),

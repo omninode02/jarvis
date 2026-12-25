@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Hand, Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
+import { Command, Hand, Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
 import { HAS_EXTERNAL_MOBILE_DOWNLOAD, MOBILE_DOWNLOAD_URL } from "@/lib/download";
 
 type Props = {
   assistantName: string;
   onOpenSettings?: () => void;
   onOpenLeftDrawer?: () => void;
+  onOpenCommandPalette?: () => void;
   isDesktop?: boolean;
   gestureActive?: boolean;
   onToggleGesture?: () => void;
@@ -19,6 +20,7 @@ export function Header({
   assistantName,
   onOpenSettings,
   onOpenLeftDrawer,
+  onOpenCommandPalette,
   isDesktop = false,
   gestureActive = false,
   onToggleGesture,
@@ -74,6 +76,21 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            title="Stark Command Palette (Ctrl+K)"
+            aria-label="Open Stark Command Palette"
+            className={pillBtn}
+          >
+            <Command className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden md:inline">Protocols</span>
+            <kbd className="hidden rounded border border-white/15 bg-white/[0.04] px-1 py-0.2 font-mono text-[0.58rem] text-muted-foreground lg:inline">
+              ⌘K
+            </kbd>
+          </button>
+        )}
         {isDesktop && onToggleGesture && (
           <button
             type="button"

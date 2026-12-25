@@ -22,6 +22,7 @@ const {
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,
+  warmupOllama,
 } = require("./ollama.cjs");
 
 // JARVIS desktop wrapper: loads the published app so auth, voice, and AI
@@ -915,6 +916,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   registerVoiceShortcut(activeShortcut);
+  void warmupOllama();
   const cfg = loadGestureConfig();
   if (cfg.enabled && cfg.permission === "granted") {
     void setGestureEnabled(true);

@@ -54,7 +54,7 @@ type VoiceOptions = {
   onInterim?: (text: string) => void;
 };
 
-const ECHO_COOLDOWN_MS = 750;
+const ECHO_COOLDOWN_MS = 450;
 const ECHO_HISTORY_TTL_MS = 20_000;
 
 function normalizeWords(text: string): string[] {
@@ -210,7 +210,7 @@ export function useVoice({
               if (mediaRecorderRef.current?.state === "recording") {
                 mediaRecorderRef.current.stop();
               }
-            }, 1100);
+            }, 650);
           }
         }
 

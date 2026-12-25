@@ -210,6 +210,12 @@ class GestureStateMachine:
         self._volume_cooldown_until = 0.0
         self._switch_cooldown_until = 0.0
         self._dragging = False
+        self._drag_lost_at: float | None = None
+
+        self._palm_lost_at: float | None = None
+        self._fist_lost_at: float | None = None
+        self._three_lost_at: float | None = None
+        self._shaka_lost_at: float | None = None
 
         self._cursor_x: float | None = None
         self._cursor_y: float | None = None
@@ -223,12 +229,17 @@ class GestureStateMachine:
         self._close_fired_in_pinch = False
         self._palm_start = None
         self._palm_fired = False
+        self._palm_lost_at = None
         self._fist_start = None
         self._fist_fired = False
+        self._fist_lost_at = None
         self._three_start = None
         self._three_fired = False
+        self._three_lost_at = None
         self._shaka_start = None
         self._shaka_fired = False
+        self._shaka_lost_at = None
+        self._drag_lost_at = None
         self._four_anchor_x = None
         self._four_prev_y = None
         self._prev_scroll_y = None
@@ -248,12 +259,18 @@ class GestureStateMachine:
         span = max(1.0 - 2.0 * margin, 0.1)
         norm_x = _clamp01((mirrored_x - margin) / span)
         norm_y = _clamp01((raw_y - margin) / span)
-        alpha = self.config.cursor_smoothing
         if self._cursor_x is None or self._cursor_y is None:
             self._cursor_x, self._cursor_y = norm_x, norm_y
         else:
-            self._cursor_x += alpha * (norm_x - self._cursor_x)
-            self._cursor_y += alpha * (norm_y - self._cursor_y)
+            dx = norm_x - self._cursor_x
+            dy = norm_y - self._cursor_y
+            dist = math.hypot(dx, dy)
+            # Deadzone suppresses micro-jitter when holding steady; adaptive alpha
+            # keeps fine targeting smooth while fast sweeps remain responsive.
+            if dist >= 0.0025:
+                alpha = min(0.65, max(0.18, self.config.cursor_smoothing * (0.6 + dist * 6.0)))
+                self._cursor_x += alpha * dx
+                self._cursor_y += alpha * dy
         return (self._cursor_x, self._cursor_y)
 
     def update(self, landmarks: Sequence[LandmarkLike] | None, now: float) -> list[GestureEvent]:
@@ -268,23 +285,58 @@ class GestureStateMachine:
 
         posture, _ = classify_posture(landmarks, self._pinching, self.config)
         events: list[GestureEvent] = []
+        glitch_grace_s = 0.08
 
-        if self._dragging and posture != "drag":
-            self._dragging = False
-            events.append(GestureEvent(action="drag_end", label="Drag Released", speech="Released"))
+        if posture == "drag":
+            self._drag_lost_at = None
+        elif self._dragging:
+            if self._drag_lost_at is None:
+                self._drag_lost_at = now
+            elif (now - self._drag_lost_at) >= glitch_grace_s:
+                self._dragging = False
+                self._drag_lost_at = None
+                events.append(GestureEvent(action="drag_end", label="Drag Released", speech="Released"))
 
-        if posture != "palm":
-            self._palm_start = None
-            self._palm_fired = False
-        if posture != "fist":
-            self._fist_start = None
-            self._fist_fired = False
-        if posture != "three":
-            self._three_start = None
-            self._three_fired = False
-        if posture != "shaka":
-            self._shaka_start = None
-            self._shaka_fired = False
+        if posture == "palm":
+            self._palm_lost_at = None
+        elif self._palm_start is not None:
+            if self._palm_lost_at is None:
+                self._palm_lost_at = now
+            elif (now - self._palm_lost_at) >= glitch_grace_s:
+                self._palm_start = None
+                self._palm_fired = False
+                self._palm_lost_at = None
+
+        if posture == "fist":
+            self._fist_lost_at = None
+        elif self._fist_start is not None:
+            if self._fist_lost_at is None:
+                self._fist_lost_at = now
+            elif (now - self._fist_lost_at) >= glitch_grace_s:
+                self._fist_start = None
+                self._fist_fired = False
+                self._fist_lost_at = None
+
+        if posture == "three":
+            self._three_lost_at = None
+        elif self._three_start is not None:
+            if self._three_lost_at is None:
+                self._three_lost_at = now
+            elif (now - self._three_lost_at) >= glitch_grace_s:
+                self._three_start = None
+                self._three_fired = False
+                self._three_lost_at = None
+
+        if posture == "shaka":
+            self._shaka_lost_at = None
+        elif self._shaka_start is not None:
+            if self._shaka_lost_at is None:
+                self._shaka_lost_at = now
+            elif (now - self._shaka_lost_at) >= glitch_grace_s:
+                self._shaka_start = None
+                self._shaka_fired = False
+                self._shaka_lost_at = None
+
         if posture != "four":
             self._four_anchor_x = None
             self._four_prev_y = None

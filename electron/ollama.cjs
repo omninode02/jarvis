@@ -225,8 +225,15 @@ async function streamOllamaChat(payload, sendEvent) {
         model,
         messages,
         stream: true,
+        keep_alive: "30m",
         options: {
           temperature: typeof payload?.temperature === "number" ? payload.temperature : 0.6,
+          repeat_penalty: 1.2,
+          repeat_last_n: 128,
+          top_p: 0.9,
+          top_k: 40,
+          num_ctx: 1024,
+          num_predict: typeof payload?.maxTokens === "number" ? payload.maxTokens : 160,
         },
       }),
       signal: controller.signal,
@@ -240,6 +247,9 @@ async function streamOllamaChat(payload, sendEvent) {
         if (parsed?.error) msg = String(parsed.error);
       } catch {
         if (bodyText.trim()) msg = bodyText.trim().slice(0, 200);
+      }
+      if (res.status === 404 || /not found/i.test(msg)) {
+        msg = `Local model "${model}" is missing in Ollama. Open Settings -> AI & Keys to download it, or run: ollama pull ${model}`;
       }
       sendEvent({ requestId, type: "error", error: msg });
       return { ok: false, error: msg };
@@ -301,10 +311,15 @@ async function streamOllamaChat(payload, sendEvent) {
       sendEvent({ requestId, type: "done", model, aborted: true });
       return { ok: true, aborted: true };
     }
+    const status = await checkOllamaStatus({ baseUrl, model }).catch(() => null);
     const msg =
-      err instanceof Error
-        ? err.message
-        : `Could not connect to Ollama at ${baseUrl}.`;
+      status && !status.running
+        ? status.installed
+          ? `Local Ollama service is not running at ${baseUrl}. Start Ollama (e.g. "ollama serve") or switch to Cloud AI in Settings -> AI & Keys.`
+          : `Ollama is not installed or not running at ${baseUrl}. Install Ollama from ollama.com/download and run "ollama pull ${model}", or switch to Cloud AI in Settings -> AI & Keys.`
+        : err instanceof Error
+          ? err.message
+          : `Could not connect to Ollama at ${baseUrl}.`;
     sendEvent({ requestId, type: "error", error: msg });
     return { ok: false, error: msg };
   } finally {
@@ -369,6 +384,30 @@ async function startOllamaService(opts = {}) {
   return { ok: false, error: "Ollama was launched, but is still starting up. Click Re-check in a moment." };
 }
 
+/**
+ * Pre-loads the configured Ollama model into memory on startup so the first
+ * user message responds without a cold-start delay. Fails silently if offline.
+ */
+async function warmupOllama(opts = {}) {
+  const baseUrl = sanitizeBaseUrl(opts.baseUrl);
+  const model = sanitizeModel(opts.model);
+  try {
+    await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [],
+        stream: false,
+        keep_alive: "30m",
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    /* ignore if Ollama is not running */
+  }
+}
+
 module.exports = {
   DEFAULT_OLLAMA_URL,
   DEFAULT_OLLAMA_MODEL,
@@ -377,4 +416,5 @@ module.exports = {
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,
+  warmupOllama,
 };

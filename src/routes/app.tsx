@@ -17,6 +17,8 @@ import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
 import type { CVerifyInfo } from "@/components/Chat/MarkdownContent";
 import { SettingsPanel } from "@/components/Settings/SettingsPanel";
+import { CommandPalette } from "@/components/Hud/CommandPalette";
+import { matchProtocolCommand, type ProtocolId } from "@/services/protocols";
 import { ApiKeyGuideModal } from "@/components/Settings/ApiKeyGuideModal";
 import { BootScreen } from "@/components/Boot/BootScreen";
 import { LaunchOverlay, type LaunchTarget } from "@/components/Launch/LaunchOverlay";
@@ -322,6 +324,7 @@ function Index() {
   const voiceOn = settings.voiceOutput;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<string>("edit");
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [apiKeyGuideOpen, setApiKeyGuideOpen] = useState(false);
   const [scheduledPopup, setScheduledPopup] = useState<{
     id: string;
@@ -343,6 +346,7 @@ function Index() {
   const [lastGestureLabel, setLastGestureLabel] = useState<string | null>(null);
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const pipRef = useRef<Window | null>(null);
+  const lastSiteKeyRef = useRef<string | null>(null);
   const [isPopupWindow] = useState(
     () =>
       typeof window !== "undefined" &&
@@ -505,6 +509,100 @@ function Index() {
         ? "thinking"
         : "idle";
 
+  const executeProtocol = useCallback(
+    async (id: ProtocolId) => {
+      if (id === "morning_briefing") {
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const dateStr = now.toLocaleDateString([], {
+          weekday: "long",
+          month: "short",
+          day: "numeric",
+        });
+        const pendingCount = reminders.reminders.length;
+        const reply = [
+          `**Morning Briefing · ${dateStr} (${timeStr})**`,
+          `• AI Engine: **${settings.aiMode === "local" ? `Local Ollama (${settings.ollamaModel})` : "Cloud Multi-Provider"}**`,
+          `• Pending Reminders & Timers: **${pendingCount}**`,
+          `• Long-Term Memory: **${memory.facts.length} facts**`,
+          isDesktopApp
+            ? `• Hand Gestures: **${gestureStatus.active ? "Active" : "Standby"}**`
+            : "• Edition: **Web / Mobile Workspace**",
+        ].join("\n");
+        push("assistant", reply);
+        say(
+          `${greetingFor(now)}, ${settings.userName}. It is ${timeStr}. You have ${pendingCount} pending reminder${pendingCount === 1 ? "" : "s"}, and all systems are online.`,
+        );
+        setStats((s) => ({ ...s, responseMs: 12, confidence: 100, search: "Protocol" }));
+        return;
+      }
+      if (id === "deep_focus") {
+        reminders.add("Deep Focus Sprint", Date.now() + 25 * 60_000, {
+          kind: "timer",
+          durationMs: 25 * 60_000,
+        });
+        const reply =
+          "**Deep Focus Protocol Activated** — 25-minute Pomodoro sprint started. Stay locked in.";
+        push("assistant", reply);
+        say("Deep focus protocol activated. Twenty-five minute timer started.");
+        toast.success("Deep Focus (25m) started");
+        setStats((s) => ({ ...s, responseMs: 8, confidence: 100, search: "Protocol" }));
+        return;
+      }
+      if (id === "coderx_workspace") {
+        update("personaPreset", "coderx");
+        if (isDesktopApp) {
+          const cmd = parseLocalControlCommand("open vs code");
+          if (cmd) void executeLocalControlCommand(cmd);
+        }
+        const reply =
+          "**CoderX Workspace Protocol** — Zero-hallucination C11/Python engineering mode active.";
+        push("assistant", reply);
+        say("CoderX workspace protocol active.");
+        toast.success("CoderX mode enabled");
+        setStats((s) => ({ ...s, responseMs: 10, confidence: 100, search: "Protocol" }));
+        return;
+      }
+      if (id === "night_ops") {
+        update("orbHue", 350);
+        update("personaPreset", "day-to-day");
+        const reply =
+          "**Stealth Night Ops Protocol** — Low-glare crimson HUD and concise Eco mode enabled.";
+        push("assistant", reply);
+        say("Night ops protocol engaged.");
+        toast.success("Night Ops HUD engaged");
+        setStats((s) => ({ ...s, responseMs: 8, confidence: 100, search: "Protocol" }));
+        return;
+      }
+      const diagReply = [
+        "**System Diagnostics Sweep**",
+        `• Network: **${diagnostics.online ? "Online" : "Offline"}**`,
+        `• Render FPS: **${diagnostics.fps || 60} fps**`,
+        `• Avg Latency: **${diagnostics.avgTtfb ? `${diagnostics.avgTtfb}ms` : "Ready"}**`,
+        `• AI Mode: **${settings.aiMode === "local" ? `Ollama (${settings.ollamaModel})` : "Cloud"}**`,
+        `• Memory Store: **${memory.facts.length} facts**`,
+      ].join("\n");
+      push("assistant", diagReply);
+      say("System diagnostics complete. All core modules nominal.");
+      setStats((s) => ({ ...s, responseMs: 9, confidence: 100, search: "Diagnostics" }));
+    },
+    [
+      diagnostics.avgTtfb,
+      diagnostics.fps,
+      diagnostics.online,
+      gestureStatus.active,
+      isDesktopApp,
+      memory.facts.length,
+      push,
+      reminders,
+      say,
+      settings.aiMode,
+      settings.ollamaModel,
+      settings.userName,
+      update,
+    ],
+  );
+
   const submit = useCallback(
     async (
       raw: string,
@@ -604,6 +702,12 @@ function Index() {
           return;
         }
 
+        const protocolId = matchProtocolCommand(cleaned || text);
+        if (protocolId) {
+          await executeProtocol(protocolId);
+          return;
+        }
+
         const sysStatus = await handleSystemStatusCommand(cleaned || text, {
           reminders: reminders.reminders,
           online: diagnostics.online,
@@ -687,8 +791,13 @@ function Index() {
         }
       }
 
-      const command = parseCommand(cleaned || text);
+      const command = parseCommand(cleaned || text, {
+        activeSiteKey: lastSiteKeyRef.current,
+      });
       if (command) {
+        if (command.siteKey) {
+          lastSiteKeyRef.current = command.siteKey;
+        }
         const opened = launch(command.url, pipRef.current?.opener ?? window);
         if (!opened) toast.info("Allow pop-ups for this site so I can launch pages instantly.");
         setLaunchTarget({
@@ -719,19 +828,31 @@ function Index() {
 
       try {
         const isEco = settings.personaPreset === "day-to-day";
+        const desktopBridge = getDesktopBridge();
+        const deepResearch = Boolean(
+          image || settings.webSearchEnabled || isDeepResearchQuery(text),
+        );
+        const useLocalOllama = Boolean(
+          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !deepResearch,
+        );
         const sourceMessages = opts?.baseMessages ?? messages;
+        const maxHistoryTurns = useLocalOllama ? (isEco ? 4 : 6) : isEco ? 6 : 20;
         const history = [
           // Older turns are sent as text only — image bytes stay with the latest turn.
           ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(
-            isEco ? -6 : -20,
+            -maxHistoryTurns,
           ),
           { role: "user" as const, content: text, at: Date.now() },
-        ].map((m, i, arr) => ({
-          role: m.role,
-          content:
-            m.at && Date.now() - m.at > 3600000 ? `[${dayLabel(m.at)}] ${m.content}` : m.content,
-          ...(image && i === arr.length - 1 ? { image } : {}),
-        }));
+        ].map((m, i, arr) => {
+          const daysOld = m.at ? Math.floor((Date.now() - m.at) / 86400000) : 0;
+          const prefix =
+            !useLocalOllama && m.role === "user" && daysOld >= 1 ? `[${dayLabel(m.at)}] ` : "";
+          return {
+            role: m.role,
+            content: `${prefix}${m.content}`,
+            ...(image && i === arr.length - 1 ? { image } : {}),
+          };
+        });
 
         const activePreset = PERSONA_PRESETS.find((p) => p.id === settings.personaPreset);
         const effectivePersona =
@@ -779,58 +900,10 @@ function Index() {
         };
 
         let streamError: string | null = null;
-        const desktopBridge = getDesktopBridge();
-        const deepResearch = Boolean(
-          image || settings.webSearchEnabled || isDeepResearchQuery(text),
-        );
-        const useLocalOllama = Boolean(
-          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !deepResearch,
-        );
 
         if (useLocalOllama && desktopBridge?.ollamaChatStart) {
           const ollamaUrl = settings.ollamaUrl.trim() || "http://localhost:11434";
           const ollamaModel = settings.ollamaModel.trim() || "llama3.2:1b";
-
-          if (desktopBridge.ollamaStatus) {
-            const status = await desktopBridge.ollamaStatus({
-              baseUrl: ollamaUrl,
-              model: ollamaModel,
-            });
-            if (!status.running) {
-              toast.error("Ollama is not running locally", {
-                description: status.installed
-                  ? "Start Ollama on Windows or switch to Cloud AI in Settings."
-                  : "Install Ollama for Windows or switch to Cloud AI in Settings.",
-                action: {
-                  label: "AI Settings",
-                  onClick: () => {
-                    setSettingsTab("providers");
-                    setSettingsOpen(true);
-                  },
-                },
-              });
-              throw new Error(
-                status.installed
-                  ? `Local Ollama service is not running at ${ollamaUrl}. Start Ollama (e.g. "ollama serve") or switch to Cloud AI in Settings -> AI & Keys.`
-                  : `Ollama is not installed or not running at ${ollamaUrl}. Install Ollama from ollama.com/download and run "ollama pull ${ollamaModel}", or switch to Cloud AI in Settings -> AI & Keys.`,
-              );
-            }
-            if (!status.modelAvailable) {
-              toast.error(`Model "${ollamaModel}" not found`, {
-                description: "Open Settings -> AI & Keys to pull it with one click.",
-                action: {
-                  label: "Pull Model",
-                  onClick: () => {
-                    setSettingsTab("providers");
-                    setSettingsOpen(true);
-                  },
-                },
-              });
-              throw new Error(
-                `Local model "${ollamaModel}" is missing in Ollama. Open Settings -> AI & Keys to download it, or run: ollama pull ${ollamaModel}`,
-              );
-            }
-          }
 
           setLastProvider("ollama");
           setStats((s) => ({ ...s, model: ollamaModel }));
@@ -841,17 +914,13 @@ function Index() {
             { id: assistantId, role: "assistant", content: "", at: Date.now() },
           ]);
 
-          const factsList = isEco
-            ? memory.facts.slice(-5).map((f) => f.text)
-            : memory.facts.map((f) => f.text);
+          const factsList = memory.facts.slice(-4).map((f) => f.text);
           const localSystem = [
             `You are ${settings.assistantName}, a helpful desktop AI assistant built by ROSHAN, Founder & CEO of INDUS FORGE.`,
             `Address the user as "${settings.userName}".`,
-            isEco
-              ? "Keep answers ultra-brief (1-2 short sentences)."
-              : "Be concise, clear, and helpful (1-3 sentences unless more detail is requested).",
-            factsList.length ? `Memory: ${factsList.join("; ")}` : "",
-            effectivePersona ? `Style instructions: ${effectivePersona}` : "",
+            "Answer the user's latest question directly and naturally in 1-3 short sentences without repeating words or phrases.",
+            factsList.length ? `Known user facts: ${factsList.join("; ")}.` : "",
+            effectivePersona ? `Style: ${effectivePersona}` : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -1312,6 +1381,34 @@ function Index() {
     }
   }, [settings.wakeWord, convo, voice]);
 
+  const analyzeClipboard = useCallback(
+    async (mode: "explain" | "summarize" | "remember") => {
+      try {
+        const clip = (await navigator.clipboard.readText()).trim();
+        if (!clip) {
+          toast.info("Clipboard is empty.");
+          return;
+        }
+        if (mode === "remember") {
+          const snippet = clip.slice(0, 220);
+          memory.addFact(snippet, "manual");
+          push("assistant", `Saved clipboard note to long-term memory:\n> ${snippet}`);
+          say("Saved to memory.");
+          toast.success("Saved clipboard to memory");
+          return;
+        }
+        const prompt =
+          mode === "explain"
+            ? `Explain this clearly and concisely:\n\n${clip.slice(0, 2500)}`
+            : `Summarize this in 2-3 crisp bullet points:\n\n${clip.slice(0, 2500)}`;
+        await submit(prompt);
+      } catch {
+        toast.error("Clipboard access denied — allow clipboard permission or paste directly.");
+      }
+    },
+    [memory, push, say, submit],
+  );
+
   const activateShortcutVoice = useCallback(() => {
     if (voice.listening) {
       voice.stopListening();
@@ -1644,6 +1741,7 @@ function Index() {
             setSettingsOpen(true);
           }}
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           isDesktop={isDesktopApp}
           gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
           onToggleGesture={() => void toggleGestureVision()}
@@ -2073,6 +2171,24 @@ function Index() {
           setApiKeyGuideOpen(false);
           toast.info("You can reopen the API Key Guide anytime in Settings -> AI & Keys.");
         }}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        isDesktop={isDesktopApp}
+        gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
+        facts={memory.facts}
+        onRunProtocol={(id) => void executeProtocol(id)}
+        onOpenSettingsTab={(tab) => {
+          setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
+        onNewThread={() => createThread()}
+        onToggleLive={() => setLiveOpen((v) => !v)}
+        onToggleGesture={() => void toggleGestureVision()}
+        onToggleMic={activateShortcutVoice}
+        onAnalyzeClipboard={(mode) => void analyzeClipboard(mode)}
       />
 
       <SettingsPanel
