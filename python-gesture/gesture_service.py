@@ -310,6 +310,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--no-tts", action="store_true", help="Disable spoken gesture readouts")
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run a non-destructive gesture simulator & dependency check and print JSON",
+    )
+    parser.add_argument(
+        "--skip-camera-check",
+        action="store_true",
+        help="Skip probing the webcam during --self-test (used when sidecar already owns the camera)",
+    )
+    parser.add_argument(
         "--dry-run-actions",
         action="store_true",
         help="Detect and log gestures without sending Windows mouse/keyboard/close events",
@@ -317,5 +327,167 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _sim_hand(
+    *,
+    thumb_open: bool = False,
+    index_open: bool = False,
+    middle_open: bool = False,
+    ring_open: bool = False,
+    pinky_open: bool = False,
+    pinch: bool = False,
+    y_shift: float = 0.0,
+    x_shift: float = 0.0,
+) -> list[object]:
+    """Builds a synthetic 21-point normalized hand for non-destructive self-testing."""
+    from dataclasses import dataclass
+
+    @dataclass
+    class _Pt:
+        x: float
+        y: float
+
+    pts = [_Pt(0.5, 0.8)] * 21
+    pts[0] = _Pt(0.50 + x_shift, 0.80 + y_shift)
+    pts[1] = _Pt(0.43 + x_shift, 0.74 + y_shift)
+    pts[2] = _Pt(0.39 + x_shift, 0.68 + y_shift)
+    pts[3] = _Pt(0.36 + x_shift, 0.63 + y_shift)
+    pts[5] = _Pt(0.44 + x_shift, 0.62 + y_shift)
+    pts[9] = _Pt(0.50 + x_shift, 0.60 + y_shift)
+    pts[13] = _Pt(0.56 + x_shift, 0.62 + y_shift)
+    pts[17] = _Pt(0.62 + x_shift, 0.65 + y_shift)
+
+    for mcp, pip, dip, tip, open_flag in (
+        (5, 6, 7, 8, index_open),
+        (9, 10, 11, 12, middle_open),
+        (13, 14, 15, 16, ring_open),
+        (17, 18, 19, 20, pinky_open),
+    ):
+        base = pts[mcp]
+        if open_flag:
+            pts[pip] = _Pt(base.x, base.y - 0.10)
+            pts[dip] = _Pt(base.x, base.y - 0.17)
+            pts[tip] = _Pt(base.x, base.y - 0.24)
+        else:
+            pts[pip] = _Pt(base.x, base.y - 0.05)
+            pts[dip] = _Pt(base.x, base.y + 0.01)
+            pts[tip] = _Pt(base.x, base.y + 0.04)
+
+    if pinch:
+        pts[6] = _Pt(0.42, 0.54)
+        pts[7] = _Pt(0.40, 0.50)
+        pts[8] = _Pt(0.39, 0.48)
+        pts[4] = _Pt(0.40, 0.49)
+    elif thumb_open:
+        pts[4] = _Pt(0.28, 0.58)
+    else:
+        pts[4] = _Pt(0.48, 0.64)
+    return pts
+
+
+def run_self_test(args: argparse.Namespace) -> int:
+    """Runs a non-destructive gesture state-machine & runtime check and emits one JSON line."""
+    model_path = Path(args.model)
+    model_ready = model_path.is_file() and model_path.stat().st_size > 0
+    camera_available: bool | None = None
+    if not args.skip_camera_check:
+        cap = open_camera(args.camera)
+        camera_available = cap is not None
+        if cap is not None:
+            cap.release()
+
+    checks: list[dict[str, object]] = []
+
+    # 1. Index Pointer
+    m = GestureStateMachine()
+    ev = m.update(_sim_hand(index_open=True), 1.0)
+    checks.append(
+        {"name": "Index Pointer", "action": "move_cursor", "passed": any(e.action == "move_cursor" for e in ev)}
+    )
+
+    # 2. Quick Pinch -> Left Click
+    m = GestureStateMachine()
+    m.update(_sim_hand(pinch=True), 1.0)
+    ev = m.update(_sim_hand(index_open=True), 1.2)
+    checks.append({"name": "Quick Pinch", "action": "click", "passed": any(e.action == "click" for e in ev)})
+
+    # 3. Hold Pinch -> Close Window
+    m = GestureStateMachine()
+    m.update(_sim_hand(pinch=True), 1.0)
+    ev = m.update(_sim_hand(pinch=True), 1.95)
+    checks.append(
+        {"name": "Hold Pinch", "action": "close_window", "passed": any(e.action == "close_window" for e in ev)}
+    )
+
+    # 4. Two-Finger Scroll
+    m = GestureStateMachine()
+    m.update(_sim_hand(index_open=True, middle_open=True, y_shift=0.0), 1.0)
+    ev = m.update(_sim_hand(index_open=True, middle_open=True, y_shift=-0.06), 1.1)
+    checks.append({"name": "Two-Finger Scroll", "action": "scroll", "passed": any(e.action == "scroll" for e in ev)})
+
+    # 5. Three-Finger Right Click
+    m = GestureStateMachine()
+    m.update(_sim_hand(index_open=True, middle_open=True, ring_open=True), 1.0)
+    ev = m.update(_sim_hand(index_open=True, middle_open=True, ring_open=True), 1.5)
+    checks.append(
+        {"name": "Three-Finger Right Click", "action": "right_click", "passed": any(e.action == "right_click" for e in ev)}
+    )
+
+    # 6. Four-Finger Volume & Switch App
+    m = GestureStateMachine()
+    m.update(_sim_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True), 1.0)
+    ev_v = m.update(
+        _sim_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True, y_shift=-0.06), 1.3
+    )
+    ev_s = m.update(
+        _sim_hand(index_open=True, middle_open=True, ring_open=True, pinky_open=True, x_shift=-0.18, y_shift=-0.06), 1.6
+    )
+    checks.append(
+        {
+            "name": "Four-Finger Volume & Switch",
+            "action": "volume_up / switch_window_next",
+            "passed": any(e.action == "volume_up" for e in ev_v) and any(e.action == "switch_window_next" for e in ev_s),
+        }
+    )
+
+    # 7. Shaka -> Show Desktop
+    m = GestureStateMachine()
+    m.update(_sim_hand(thumb_open=True, pinky_open=True), 1.0)
+    ev = m.update(_sim_hand(thumb_open=True, pinky_open=True), 1.55)
+    checks.append(
+        {"name": "Thumb + Pinky (Shaka)", "action": "toggle_desktop", "passed": any(e.action == "toggle_desktop" for e in ev)}
+    )
+
+    # 8. Open Palm -> Wake Jarvis
+    m = GestureStateMachine()
+    m.update(_sim_hand(thumb_open=True, index_open=True, middle_open=True, ring_open=True, pinky_open=True), 1.0)
+    ev = m.update(_sim_hand(thumb_open=True, index_open=True, middle_open=True, ring_open=True, pinky_open=True), 1.65)
+    checks.append(
+        {"name": "Open Palm", "action": "wake_jarvis", "passed": any(e.action == "wake_jarvis" for e in ev)}
+    )
+
+    # 9. Closed Fist -> Media Play / Pause
+    m = GestureStateMachine()
+    m.update(_sim_hand(), 1.0)
+    ev = m.update(_sim_hand(), 1.55)
+    checks.append(
+        {"name": "Closed Fist", "action": "media_play_pause", "passed": any(e.action == "media_play_pause" for e in ev)}
+    )
+
+    all_passed = all(bool(c["passed"]) for c in checks)
+    payload = {
+        "ok": bool(model_ready and all_passed),
+        "python": sys.version.split()[0],
+        "modelReady": model_ready,
+        "cameraAvailable": camera_available,
+        "results": checks,
+    }
+    sys.stdout.write(json.dumps(payload) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(run_service(parse_args()))
+    parsed = parse_args()
+    if parsed.self_test:
+        raise SystemExit(run_self_test(parsed))
+    raise SystemExit(run_service(parsed))

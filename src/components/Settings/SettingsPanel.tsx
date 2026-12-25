@@ -7,6 +7,10 @@ import { Slider } from "@/components/ui/slider";
 import {
   Play,
   Check,
+  CheckCircle2,
+  Eye,
+  FlaskConical,
+  Loader2,
   Palette,
   Pencil,
   Mic,
@@ -16,6 +20,7 @@ import {
   ServerCog,
   Info,
   Activity,
+  XCircle,
 } from "lucide-react";
 import {
   VOICE_PRESETS,
@@ -67,6 +72,7 @@ type Props = {
   gesturePermission?: string | undefined;
   onToggleGesture?: (() => void) | undefined;
   onRequestCameraPermission?: (() => void) | undefined;
+  lastGestureLabel?: string | null | undefined;
   initialTab?: string | undefined;
   onOpenApiKeyGuide?: (() => void) | undefined;
 };
@@ -118,11 +124,59 @@ export function SettingsPanel({
   gesturePermission = "ask",
   onToggleGesture,
   onRequestCameraPermission,
+  lastGestureLabel,
   initialTab,
   onOpenApiKeyGuide,
 }: Props) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [activeTab, setActiveTab] = useState<string>(initialTab || "edit");
+  const [simRunning, setSimRunning] = useState(false);
+  const [previewOn, setPreviewOn] = useState(false);
+  const [simResult, setSimResult] = useState<{
+    ok: boolean;
+    python?: string;
+    modelReady?: boolean;
+    cameraAvailable?: boolean | null;
+    results?: Array<{ name: string; action: string; passed: boolean }>;
+    error?: string;
+  } | null>(null);
+
+  const runGestureSimulator = async () => {
+    const bridge = (
+      window as unknown as {
+        jarvisDesktop?: {
+          testGestureSimulator?: () => Promise<{
+            ok: boolean;
+            python?: string;
+            modelReady?: boolean;
+            cameraAvailable?: boolean | null;
+            results?: Array<{ name: string; action: string; passed: boolean }>;
+            error?: string;
+          }>;
+        };
+      }
+    ).jarvisDesktop;
+    if (!bridge?.testGestureSimulator) return;
+    setSimRunning(true);
+    try {
+      const res = await bridge.testGestureSimulator();
+      setSimResult(res);
+    } finally {
+      setSimRunning(false);
+    }
+  };
+
+  const toggleGesturePreview = async () => {
+    const bridge = (
+      window as unknown as {
+        jarvisDesktop?: { setGesturePreview?: (on: boolean) => Promise<boolean> };
+      }
+    ).jarvisDesktop;
+    if (!bridge?.setGesturePreview) return;
+    const next = !previewOn;
+    await bridge.setGesturePreview(next);
+    setPreviewOn(next);
+  };
 
   useEffect(() => {
     if (open && initialTab) {
@@ -542,6 +596,121 @@ export function SettingsPanel({
                         </Link>
                       </div>
                     )}
+                    {/* Gesture Testing Simulator */}
+                    <div className="space-y-2.5 rounded-xl border border-cyan-400/25 bg-black/25 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <FlaskConical className="size-3.5 text-cyan-300" />
+                            Gesture Testing Simulator
+                          </p>
+                          <p className="text-[0.65rem] text-muted-foreground">
+                            Runs a non-destructive Python self-test on all 9 gestures, MediaPipe
+                            model &amp; webcam.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {gestureActive && (
+                            <button
+                              type="button"
+                              onClick={() => void toggleGesturePreview()}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.68rem] font-medium transition ${
+                                previewOn
+                                  ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-200"
+                                  : "border-white/15 bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <Eye className="size-3" />
+                              {previewOn ? "Hide Camera" : "Camera Preview"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void runGestureSimulator()}
+                            disabled={simRunning}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--neon)] px-3 py-1 font-mono text-[0.68rem] font-semibold text-black transition hover:opacity-90 disabled:opacity-60"
+                          >
+                            {simRunning && <Loader2 className="size-3 animate-spin" />}
+                            {simRunning ? "Testing…" : "Run Simulator"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {lastGestureLabel && (
+                        <div className="flex items-center justify-between rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1.5 text-[0.68rem]">
+                          <span className="text-emerald-200">Live Gesture Detected:</span>
+                          <span className="font-mono font-semibold text-emerald-300">
+                            {lastGestureLabel}
+                          </span>
+                        </div>
+                      )}
+
+                      {simResult && (
+                        <div className="space-y-2 border-t border-white/10 pt-2 text-[0.68rem]">
+                          {simResult.error ? (
+                            <div className="flex items-center gap-1.5 text-destructive">
+                              <XCircle className="size-3.5 shrink-0" />
+                              <span>{simResult.error}</span>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                                <span className="flex items-center gap-1">
+                                  {simResult.ok ? (
+                                    <CheckCircle2 className="size-3.5 text-emerald-400" />
+                                  ) : (
+                                    <XCircle className="size-3.5 text-amber-400" />
+                                  )}
+                                  Python {simResult.python ?? "OK"}
+                                </span>
+                                <span>
+                                  Model:{" "}
+                                  <strong
+                                    className={
+                                      simResult.modelReady ? "text-emerald-300" : "text-destructive"
+                                    }
+                                  >
+                                    {simResult.modelReady ? "Ready" : "Missing"}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Webcam:{" "}
+                                  <strong
+                                    className={
+                                      simResult.cameraAvailable === false
+                                        ? "text-amber-300"
+                                        : "text-emerald-300"
+                                    }
+                                  >
+                                    {simResult.cameraAvailable === false
+                                      ? "Not Found"
+                                      : "Available"}
+                                  </strong>
+                                </span>
+                              </div>
+                              {simResult.results && (
+                                <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                  {simResult.results.map((r) => (
+                                    <li
+                                      key={r.name}
+                                      className="flex items-center justify-between rounded border border-white/10 bg-white/[0.02] px-2 py-1"
+                                    >
+                                      <span className="truncate text-foreground/90">{r.name}</span>
+                                      {r.passed ? (
+                                        <CheckCircle2 className="size-3 shrink-0 text-emerald-400" />
+                                      ) : (
+                                        <XCircle className="size-3 shrink-0 text-destructive" />
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     <ul className="grid grid-cols-1 gap-1 pt-1 text-[0.65rem] text-muted-foreground sm:grid-cols-2">
                       <li>• Index finger: Move cursor</li>
                       <li>• Quick pinch (index + thumb): Left click</li>

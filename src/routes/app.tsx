@@ -340,6 +340,7 @@ function Index() {
     starting: false,
     permission: "ask",
   });
+  const [lastGestureLabel, setLastGestureLabel] = useState<string | null>(null);
   const [pipWindow, setPipWindow] = useState<Window | null>(null);
   const pipRef = useRef<Window | null>(null);
   const [isPopupWindow] = useState(
@@ -1351,6 +1352,9 @@ function Index() {
       if (s.error) toast.error(s.error);
     });
     const unsubGestureEvent = bridge.onGestureEvent?.((ev) => {
+      if (ev.label || ev.action) {
+        setLastGestureLabel(ev.label || ev.action || null);
+      }
       if (ev.action === "close_window" && ev.window) {
         toast.info(ev.closed ? `Closed window: ${ev.window}` : `Close skipped: ${ev.window}`);
       } else if (ev.action === "media_play_pause") {
@@ -2113,6 +2117,7 @@ function Index() {
         isDesktop={isDesktopApp}
         gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
         gesturePermission={gestureStatus.permission ?? "ask"}
+        lastGestureLabel={lastGestureLabel}
         onToggleGesture={() => void toggleGestureVision()}
         onRequestCameraPermission={() => {
           void getDesktopBridge()

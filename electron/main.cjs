@@ -805,6 +805,76 @@ ipcMain.handle("request-camera-permission", (_e, force) => requestCameraPermissi
 ipcMain.handle("set-gesture-enabled", (_e, on) => setGestureEnabled(Boolean(on)));
 ipcMain.on("set-gesture-speech", (_e, on) => setGestureSpeech(Boolean(on)));
 ipcMain.handle("get-gesture-status", () => getGestureStatus());
+ipcMain.handle("set-gesture-preview", (_e, on) => {
+  sendGestureCommand(on ? "preview_on" : "preview_off");
+  return true;
+});
+ipcMain.handle("test-gesture-simulator", async () => {
+  const runner = resolveGestureSidecar();
+  if (!runner) {
+    return { ok: false, error: "Python gesture sidecar script was not found." };
+  }
+  const baseArgs = runner.args.filter((a) => a !== "--permission-granted");
+  const extraFlags = ["--self-test"];
+  if (gestureProcess) extraFlags.push("--skip-camera-check");
+  return await new Promise((resolve) => {
+    const proc = spawn(runner.command, [...baseArgs, ...extraFlags], {
+      cwd: runner.sidecarDir,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      env: {
+        ...process.env,
+        UV_PROJECT_ENVIRONMENT: runner.writableVenvDir,
+        MPLCONFIGDIR: path.join(app.getPath("temp"), "jarvis_mplconfig"),
+        PYTHONUNBUFFERED: "1",
+      },
+    });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      try {
+        proc.kill();
+      } catch {
+        /* ignore */
+      }
+      resolve({ ok: false, error: "Python gesture simulator timed out." });
+    }, 45_000);
+    proc.stdout.on("data", (d) => {
+      out += d.toString("utf8");
+    });
+    proc.stderr.on("data", (d) => {
+      err += d.toString("utf8");
+    });
+    proc.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ ok: false, error: e.message });
+    });
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      const lastLine = out
+        .trim()
+        .split(/\r?\n/)
+        .reverse()
+        .find((l) => l.trim().startsWith("{"));
+      if (lastLine) {
+        try {
+          const parsed = JSON.parse(lastLine);
+          if (gestureProcess && parsed.cameraAvailable === null) {
+            parsed.cameraAvailable = true;
+          }
+          resolve(parsed);
+          return;
+        } catch {
+          /* fall through */
+        }
+      }
+      resolve({
+        ok: false,
+        error: err.trim().slice(0, 300) || `Simulator exited with code ${code}`,
+      });
+    });
+  });
+});
 ipcMain.handle("run-local-action", (_e, payload) =>
   executeLocalAction(payload, { app, shell, dialog, getMainWindow: () => mainWin }),
 );

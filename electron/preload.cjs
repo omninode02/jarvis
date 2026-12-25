@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   setGestureEnabled: (on) => ipcRenderer.invoke("set-gesture-enabled", !!on),
   setGestureSpeech: (on) => ipcRenderer.send("set-gesture-speech", !!on),
   getGestureStatus: () => ipcRenderer.invoke("get-gesture-status"),
+  setGesturePreview: (on) => ipcRenderer.invoke("set-gesture-preview", !!on),
+  testGestureSimulator: () => ipcRenderer.invoke("test-gesture-simulator"),
   runLocalAction: (payload) => ipcRenderer.invoke("run-local-action", payload),
   getLocalCapabilities: () => ipcRenderer.invoke("get-local-capabilities"),
   ollamaStatus: (opts) => ipcRenderer.invoke("ollama-status", opts),
