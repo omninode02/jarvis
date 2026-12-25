@@ -153,7 +153,10 @@ function resolveWhisperSidecar() {
     ? path.join(devDir, "models", "whisper")
     : path.join(app.getPath("userData"), "whisper-models");
   const venvPython = path.join(writableVenvDir, "Scripts", "python.exe");
-  if (fs.existsSync(venvPython)) {
+  const hasFasterWhisper = fs.existsSync(
+    path.join(writableVenvDir, "Lib", "site-packages", "faster_whisper"),
+  );
+  if (fs.existsSync(venvPython) && hasFasterWhisper) {
     return {
       sidecarDir,
       writableVenvDir,
@@ -215,12 +218,22 @@ function ensureWhisperWorker() {
     });
     whisperProcess = child;
     whisperBuffer = "";
+    let whisperStderr = "";
 
     const startupTimer = setTimeout(() => {
       if (!whisperReady) {
-        finish({ ok: false, error: "Local Whisper startup timed out." });
+        finish({
+          ok: false,
+          error: whisperStderr.trim()
+            ? `Local Whisper startup timed out: ${whisperStderr.trim().slice(-240)}`
+            : "Local Whisper startup timed out.",
+        });
       }
-    }, 45_000);
+    }, 180_000);
+
+    child.stderr.on("data", (chunk) => {
+      whisperStderr = (whisperStderr + chunk.toString("utf8")).slice(-1200);
+    });
 
     child.stdout.on("data", (chunk) => {
       whisperBuffer += chunk.toString("utf8");
@@ -264,12 +277,18 @@ function ensureWhisperWorker() {
       finish({ ok: false, error: err.message || "Failed to launch local Whisper." });
     });
 
-    child.on("exit", () => {
+    child.on("exit", (code) => {
       clearTimeout(startupTimer);
       whisperProcess = null;
       whisperReady = false;
       whisperReadyPromise = null;
-      finish({ ok: false, error: "Local Whisper worker exited." });
+      const detail = whisperStderr.trim().slice(-240);
+      finish({
+        ok: false,
+        error: detail
+          ? `Local Whisper worker exited (${code ?? "?"}): ${detail}`
+          : `Local Whisper worker exited (${code ?? "?"}).`,
+      });
     });
   });
 

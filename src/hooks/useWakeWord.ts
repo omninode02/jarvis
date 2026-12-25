@@ -38,7 +38,14 @@ interface WakeSpeechRecognition {
 type WakeSpeechWindow = Window & {
   SpeechRecognition?: new () => WakeSpeechRecognition;
   webkitSpeechRecognition?: new () => WakeSpeechRecognition;
-  jarvisDesktop?: { isDesktop?: boolean };
+  webkitAudioContext?: typeof AudioContext;
+  jarvisDesktop?: {
+    isDesktop?: boolean;
+    transcribeLocal?: (payload: {
+      audioBase64: string;
+      lang?: string;
+    }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  };
 };
 
 type WakeOptions = {
@@ -118,39 +125,10 @@ export function useWakeWord({
       return;
     }
     const w = window as WakeSpeechWindow;
-    // Electron builds lack Google Chrome's proprietary Web Speech key; disable wake word
-    // silently so desktop users aren't spammed with speech-service errors.
-    if (w.jarvisDesktop?.isDesktop) {
-      setArmed(false);
-      return;
-    }
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) {
-      setArmed(false);
-      return;
-    }
-
     let alive = true;
     let restart: ReturnType<typeof setTimeout> | null = null;
-    let failures = 0;
-    const recog = new SR();
-    recog.lang = lang;
-    recog.continuous = true;
-    recog.interimResults = true;
-    recog.maxAlternatives = 3;
 
-    const hardStop = () => {
-      alive = false;
-      if (restart) clearTimeout(restart);
-      try {
-        recog.abort();
-      } catch {
-        /* ignore */
-      }
-      setArmed(false);
-    };
-
-    const check = (raw: string) => {
+    const matchWakePhrase = (raw: string): { matched: true; command: string } | { matched: false } => {
       const text = normalise(raw);
       const base = normalise(phraseRef.current);
       const variants = [
@@ -170,19 +148,213 @@ export function useWakeWord({
           .slice(at + variant.length)
           .replace(/^[\s,.!?:;-]+/, "")
           .trim();
+        return { matched: true, command };
+      }
+      return { matched: false };
+    };
+
+    // Desktop Electron: use lightweight local VAD + offline Whisper STT (0 API keys).
+    if (w.jarvisDesktop?.isDesktop) {
+      if (
+        !w.jarvisDesktop.transcribeLocal ||
+        typeof navigator === "undefined" ||
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === "undefined"
+      ) {
+        setArmed(false);
+        return;
+      }
+
+      let stream: MediaStream | null = null;
+      let ctx: AudioContext | null = null;
+      let rafId: number | null = null;
+      let recorder: MediaRecorder | null = null;
+      let silenceTimer: ReturnType<typeof setTimeout> | null = null;
+      let maxCapTimer: ReturnType<typeof setTimeout> | null = null;
+      let transcribing = false;
+
+      const cleanup = () => {
         alive = false;
-        setHeard(true);
-        setTimeout(() => setHeard(false), 1200);
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        if (silenceTimer) clearTimeout(silenceTimer);
+        if (maxCapTimer) clearTimeout(maxCapTimer);
         try {
-          recog.stop();
+          if (recorder && recorder.state === "recording") recorder.stop();
         } catch {
           /* ignore */
         }
+        stream?.getTracks().forEach((t) => t.stop());
+        void ctx?.close().catch(() => {});
         releaseMic("wake");
-        cbRef.current.onWake(command);
-        return true;
+        setArmed(false);
+      };
+
+      void (async () => {
+        await acquireMic("wake", cleanup);
+        if (!alive) {
+          releaseMic("wake");
+          return;
+        }
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+          if (!alive) {
+            cleanup();
+            return;
+          }
+          const AudioCtx = window.AudioContext || w.webkitAudioContext;
+          if (!AudioCtx) {
+            cleanup();
+            return;
+          }
+          ctx = new AudioCtx();
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.fftSize);
+          setArmed(true);
+
+          const startClip = () => {
+            if (!alive || !stream || recorder || transcribing) return;
+            const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+              ? "audio/webm;codecs=opus"
+              : MediaRecorder.isTypeSupported("audio/webm")
+                ? "audio/webm"
+                : "";
+            const rec = mimeType
+              ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
+              : new MediaRecorder(stream);
+            const chunks: BlobPart[] = [];
+            recorder = rec;
+
+            rec.ondataavailable = (ev) => {
+              if (ev.data.size > 0) chunks.push(ev.data);
+            };
+            rec.onstop = () => {
+              recorder = null;
+              if (silenceTimer) {
+                clearTimeout(silenceTimer);
+                silenceTimer = null;
+              }
+              if (maxCapTimer) {
+                clearTimeout(maxCapTimer);
+                maxCapTimer = null;
+              }
+              if (!alive) return;
+              const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+              if (blob.size < 450) return;
+
+              transcribing = true;
+              void blob
+                .arrayBuffer()
+                .then(async (ab) => {
+                  const bytes = new Uint8Array(ab);
+                  let binary = "";
+                  for (let i = 0; i < bytes.length; i += 0x8000) {
+                    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                  }
+                  const res = await w.jarvisDesktop?.transcribeLocal?.({
+                    audioBase64: btoa(binary),
+                    lang,
+                  });
+                  if (alive && res?.ok && res.text) {
+                    const hit = matchWakePhrase(res.text);
+                    if (hit.matched) {
+                      setHeard(true);
+                      setTimeout(() => setHeard(false), 1200);
+                      cleanup();
+                      cbRef.current.onWake(hit.command);
+                    }
+                  }
+                })
+                .catch(() => {})
+                .finally(() => {
+                  transcribing = false;
+                });
+            };
+
+            rec.start();
+            maxCapTimer = setTimeout(() => {
+              if (recorder?.state === "recording") recorder.stop();
+            }, 4200);
+          };
+
+          const tick = () => {
+            if (!alive) return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = ((buf[i] ?? 128) - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            if (rms > 0.014) {
+              if (!recorder && !transcribing) startClip();
+              if (silenceTimer) {
+                clearTimeout(silenceTimer);
+                silenceTimer = null;
+              }
+            } else if (recorder && recorder.state === "recording" && !silenceTimer) {
+              silenceTimer = setTimeout(() => {
+                silenceTimer = null;
+                if (recorder?.state === "recording") recorder.stop();
+              }, 550);
+            }
+            rafId = requestAnimationFrame(tick);
+          };
+          tick();
+        } catch {
+          cleanup();
+        }
+      })();
+
+      return cleanup;
+    }
+
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) {
+      setArmed(false);
+      return;
+    }
+
+    let failures = 0;
+    const recog = new SR();
+    recog.lang = lang;
+    recog.continuous = true;
+    recog.interimResults = true;
+    recog.maxAlternatives = 3;
+
+    const hardStop = () => {
+      alive = false;
+      if (restart) clearTimeout(restart);
+      try {
+        recog.abort();
+      } catch {
+        /* ignore */
       }
-      return false;
+      setArmed(false);
+    };
+
+    const check = (raw: string) => {
+      const hit = matchWakePhrase(raw);
+      if (!hit.matched) return false;
+      alive = false;
+      setHeard(true);
+      setTimeout(() => setHeard(false), 1200);
+      try {
+        recog.stop();
+      } catch {
+        /* ignore */
+      }
+      releaseMic("wake");
+      cbRef.current.onWake(hit.command);
+      return true;
     };
 
     recog.onresult = (e: WakeSpeechResultEvent) => {

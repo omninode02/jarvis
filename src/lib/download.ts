@@ -1,6 +1,6 @@
 export const GITHUB_REPO_URL = "https://github.com/omninode02/jarvis";
 
-export const DEFAULT_WINDOWS_INSTALLER_URL = `${GITHUB_REPO_URL}/releases/download/v1.1.0/J.A.R.V.I.S.Setup.1.1.0.exe`;
+export const DEFAULT_WINDOWS_INSTALLER_URL = `${GITHUB_REPO_URL}/releases/download/v1.1.1/J.A.R.V.I.S.Setup.1.1.1.exe`;
 
 const CUSTOM_DESKTOP_DOWNLOAD = import.meta.env["VITE_DESKTOP_DOWNLOAD_URL"]?.trim() || "";
 
