@@ -457,12 +457,12 @@ def run_self_test(args: argparse.Namespace) -> int:
         {"name": "Thumb + Pinky (Shaka)", "action": "toggle_desktop", "passed": any(e.action == "toggle_desktop" for e in ev)}
     )
 
-    # 8. Open Palm -> Wake Jarvis
+    # 8. Open Palm -> Open J.A.R.V.I.S. Window
     m = GestureStateMachine()
     m.update(_sim_hand(thumb_open=True, index_open=True, middle_open=True, ring_open=True, pinky_open=True), 1.0)
     ev = m.update(_sim_hand(thumb_open=True, index_open=True, middle_open=True, ring_open=True, pinky_open=True), 1.65)
     checks.append(
-        {"name": "Open Palm", "action": "wake_jarvis", "passed": any(e.action == "wake_jarvis" for e in ev)}
+        {"name": "Open Palm", "action": "open_jarvis", "passed": any(e.action == "open_jarvis" for e in ev)}
     )
 
     # 9. Closed Fist -> Media Play / Pause

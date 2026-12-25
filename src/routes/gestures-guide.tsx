@@ -183,11 +183,12 @@ function GesturesGuidePage() {
             <section className="rounded-2xl border border-cyan-400/25 bg-cyan-400/[0.05] p-5">
               <h3 className="flex items-center gap-2 font-display text-base font-semibold text-white">
                 <Mic className="size-4 text-cyan-300" />
-                Wake J.A.R.V.I.S. Hands-Free
+                Open Palm · Open J.A.R.V.I.S.
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
                 Hold an <strong className="text-white">Open Palm</strong> (all 5 fingers extended)
-                for ~0.55s to activate J.A.R.V.I.S. voice input from anywhere on your laptop.
+                for ~0.55s to open or focus the main J.A.R.V.I.S. window without triggering the
+                pop-out voice overlay.
               </p>
             </section>
 

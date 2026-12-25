@@ -364,9 +364,9 @@ class GestureStateMachine:
                 self._palm_cooldown_until = now + self.config.palm_cooldown_s
                 events.append(
                     GestureEvent(
-                        action="wake_jarvis",
-                        label="Open Palm · Wake Jarvis",
-                        speech="Open palm, activating Jarvis",
+                        action="open_jarvis",
+                        label="Open Palm · Open J.A.R.V.I.S.",
+                        speech="Opening Jarvis",
                     )
                 )
         elif posture == "fist":

@@ -720,7 +720,7 @@ export function SettingsPanel({
                       <li>• Four fingers (swipe L/R): Switch window (Alt+Tab)</li>
                       <li>• Four fingers (move U/D): Volume Up / Down</li>
                       <li>• Thumb + pinky (Shaka): Show / Hide Desktop</li>
-                      <li>• Open palm: Wake J.A.R.V.I.S. voice</li>
+                      <li>• Open palm: Open J.A.R.V.I.S. window</li>
                       <li>• Closed fist: Media Play / Pause</li>
                     </ul>
                   </div>

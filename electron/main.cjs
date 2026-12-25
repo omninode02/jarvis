@@ -243,8 +243,8 @@ function handleGestureLine(line) {
     return;
   }
   if (msg.event === "gesture") {
-    if (msg.action === "wake_jarvis") {
-      triggerGlobalVoice();
+    if (msg.action === "open_jarvis") {
+      openJarvisWindow();
     }
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send("gesture-event", msg);
@@ -482,6 +482,20 @@ function exitPopout() {
   mainWin.show();
   mainWin.focus();
   mainWin.webContents.send("popout-changed", false);
+}
+
+function openJarvisWindow() {
+  if (!mainWin || mainWin.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWin.isMinimized()) mainWin.restore();
+  if (popoutMode) {
+    exitPopout();
+  } else {
+    mainWin.show();
+    mainWin.focus();
+  }
 }
 
 function triggerGlobalVoice() {

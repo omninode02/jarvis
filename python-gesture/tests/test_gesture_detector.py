@@ -123,12 +123,12 @@ class GestureDetectorTests(unittest.TestCase):
         self.assertEqual(ev2[0].action, "scroll")
         self.assertGreater(ev2[0].delta_y or 0.0, 0.05)
 
-    def test_open_palm_wakes_jarvis(self) -> None:
+    def test_open_palm_opens_jarvis_window(self) -> None:
         machine = GestureStateMachine(GestureConfig(palm_hold_s=0.5))
         palm = make_hand(thumb_open=True, index_open=True, middle_open=True, ring_open=True, pinky_open=True)
         self.assertEqual(machine.update(palm, 1.0), [])
         fired = machine.update(palm, 1.55)
-        self.assertEqual([e.action for e in fired], ["wake_jarvis"])
+        self.assertEqual([e.action for e in fired], ["open_jarvis"])
 
     def test_closed_fist_toggles_media_play_pause(self) -> None:
         machine = GestureStateMachine(GestureConfig(fist_hold_s=0.4))
