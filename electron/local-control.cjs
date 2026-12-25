@@ -627,6 +627,143 @@ async function executeSystemAction(id, value, { dialog, getMainWindow }) {
   }
 }
 
+function searchLocalFilesAndApps(query, deps, scopeFolder) {
+  const cleanQuery = String(query || "").trim().toLowerCase();
+  if (!cleanQuery) return [];
+
+  const tokens = cleanQuery.split(/\s+/).filter(Boolean);
+  const roots = [];
+  const addRoot = (dir, label) => {
+    if (dir && fs.existsSync(dir) && !roots.some((r) => r.dir === dir)) {
+      roots.push({ dir, label });
+    }
+  };
+
+  if (scopeFolder && FOLDERS[scopeFolder]) {
+    try {
+      addRoot(deps.app.getPath(scopeFolder), FOLDERS[scopeFolder]);
+    } catch {
+      /* ignore */
+    }
+  } else {
+    for (const key of ["desktop", "documents", "downloads"]) {
+      try {
+        addRoot(deps.app.getPath(key), FOLDERS[key]);
+      } catch {
+        /* ignore */
+      }
+    }
+    const home = process.env.USERPROFILE || "";
+    if (home) {
+      addRoot(path.join(home, "OneDrive", "Documents"), "OneDrive Documents");
+      addRoot(path.join(home, "OneDrive", "Desktop"), "OneDrive Desktop");
+    }
+    if (process.env.APPDATA) {
+      addRoot(path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs"), "Start Menu");
+    }
+    if (process.env.ProgramData) {
+      addRoot(path.join(process.env.ProgramData, "Microsoft", "Windows", "Start Menu", "Programs"), "Start Menu");
+    }
+  }
+
+  const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "dist-electron", ".venv", "__pycache__"]);
+  const matches = [];
+  const MAX_VISITED = 4000;
+  let visited = 0;
+
+  const walk = (dir, rootLabel, depth) => {
+    if (depth > 3 || visited >= MAX_VISITED) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (visited >= MAX_VISITED) break;
+      visited += 1;
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) {
+          walk(fullPath, rootLabel, depth + 1);
+        }
+        continue;
+      }
+      const lowerName = entry.name.toLowerCase();
+      const baseNoExt = lowerName.replace(/\.[^.]+$/, "");
+      const allMatch = tokens.every((t) => lowerName.includes(t));
+      if (!allMatch) continue;
+
+      let score = 1;
+      if (baseNoExt === cleanQuery || lowerName === cleanQuery) score = 100;
+      else if (baseNoExt.startsWith(cleanQuery)) score = 60;
+      else if (lowerName.includes(cleanQuery)) score = 30;
+      if (lowerName.endsWith(".lnk")) score -= 2;
+
+      let mtimeMs = 0;
+      try {
+        mtimeMs = fs.statSync(fullPath).mtimeMs;
+      } catch {
+        /* ignore */
+      }
+      matches.push({ name: entry.name, fullPath, rootLabel, score, mtimeMs });
+    }
+  };
+
+  for (const r of roots) {
+    walk(r.dir, r.label, 0);
+  }
+
+  matches.sort((a, b) => (b.score !== a.score ? b.score - a.score : b.mtimeMs - a.mtimeMs));
+  return matches.slice(0, 6);
+}
+
+async function executeFileSearch(id, value, deps) {
+  const raw = String(value || "").trim();
+  const [scopeRaw, queryRaw] = raw.includes("|") ? raw.split("|", 2) : ["", raw];
+  const query = (queryRaw || "").trim();
+  const scopeFolder = scopeRaw && FOLDERS[scopeRaw] ? scopeRaw : "";
+  if (!query) {
+    return { ok: false, reply: "Tell me which file or app name to search for." };
+  }
+
+  const hits = searchLocalFilesAndApps(query, deps, scopeFolder);
+  if (hits.length === 0) {
+    return {
+      ok: false,
+      reply: `No local files or apps matching **${query}** were found in Desktop, Documents, Downloads, or Start Menu.`,
+      spoken: `I couldn't find ${query} in your local folders.`,
+    };
+  }
+
+  const top = hits[0];
+  if (id === "find") {
+    const list = hits.map((h) => `• **${h.name}** (${h.rootLabel})`).join("\n");
+    return {
+      ok: true,
+      reply: `Found ${hits.length} match${hits.length === 1 ? "" : "es"} for **${query}**:\n${list}`,
+      spoken: `Found ${hits.length} match${hits.length === 1 ? "" : "es"} for ${query}. Top match is ${top.name}.`,
+    };
+  }
+
+  const errMsg = await deps.shell.openPath(top.fullPath);
+  if (errMsg) {
+    return { ok: false, reply: `Found **${top.name}**, but could not open it: ${errMsg}` };
+  }
+  const extra =
+    hits.length > 1
+      ? `\nAlso found: ${hits
+          .slice(1, 4)
+          .map((h) => `\`${h.name}\``)
+          .join(", ")}`
+      : "";
+  return {
+    ok: true,
+    reply: `Opened **${top.name}** from **${top.rootLabel}**.${extra}`,
+    spoken: `Opening ${top.name.replace(/\.[^.]+$/, "")}.`,
+  };
+}
+
 async function executeLocalAction(payload, deps) {
   if (!payload || typeof payload !== "object") {
     return { ok: false, reply: "Invalid local control request." };
@@ -639,6 +776,9 @@ async function executeLocalAction(payload, deps) {
   }
 
   const { kind, id, value } = payload;
+  if (kind === "file_search") {
+    return executeFileSearch(String(id || "open"), value, deps);
+  }
   if (kind === "folder") {
     const label = FOLDERS[id];
     if (!label) return { ok: false, reply: `Unknown Windows folder "${String(id)}".` };

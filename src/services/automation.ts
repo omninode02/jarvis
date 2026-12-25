@@ -402,9 +402,9 @@ export function launch(url: string, targetWindow?: Window | null): boolean {
 }
 
 export type LocalControlPayload = {
-  kind: "app" | "folder" | "system";
+  kind: "app" | "folder" | "system" | "file_search";
   id: string;
-  value?: number | undefined;
+  value?: number | string | undefined;
 };
 
 export type LocalControlActionResult = {
@@ -676,6 +676,58 @@ export function parseLocalControlCommand(raw: string): LocalControlMatch | null 
     const app = LOCAL_APPS[c];
     if (app) {
       return { payload: { kind: "app", id: app.id }, label: app.label };
+    }
+  }
+
+  // Local file & Start Menu app search:
+  // e.g. "open me resume", "open my resume", "open resume.pdf", "search downloads for invoice", "find file notes"
+  const folderSearchMatch = text.match(
+    /^(?:search|find|check|look in)\s+(?:my\s+)?(desktop|documents|downloads)\s+(?:folder\s+)?(?:for\s+)?(.+)$/,
+  );
+  if (folderSearchMatch?.[1] && folderSearchMatch[2]) {
+    const folder = folderSearchMatch[1];
+    const q = folderSearchMatch[2].trim();
+    return {
+      payload: { kind: "file_search", id: "find", value: `${folder}|${q}` },
+      label: `Search ${folder} for "${q}"`,
+    };
+  }
+
+  const findFileMatch = text.match(
+    /^(?:find|locate|search)\s+(?:my\s+|me\s+)?(?:files?|documents?|apps?)\s+(?:named\s+|called\s+|for\s+)?(.+)$/,
+  );
+  if (findFileMatch?.[1]) {
+    const q = findFileMatch[1].trim();
+    return {
+      payload: { kind: "file_search", id: "find", value: q },
+      label: `Find local file "${q}"`,
+    };
+  }
+
+  if (openMatch?.[1]) {
+    const rawTarget = openMatch[1].trim();
+    const hasPersonalHint = /^(?:my|me|the)\s+/.test(rawTarget);
+    const cleanedFileQuery = rawTarget
+      .replace(/^(?:my|me|the)\s+/, "")
+      .replace(/\s+(?:file|document|doc|pdf|for me|please|now)$/g, "")
+      .trim();
+    const hasFileExt = /\.[a-z0-9]{2,5}$/i.test(cleanedFileQuery) && !/\.(com|org|net|io|dev|in|ai)$/i.test(cleanedFileQuery);
+    const isDomain = /^[\w-]+\.[a-z]{2,}(\/\S*)?$/i.test(cleanedFileQuery);
+    const isChainedWeb = /\s+(?:and|then)\s+(?:search|find|look up|play|ask|query|prompt)\b/i.test(
+      cleanedFileQuery,
+    );
+    const isKnownWeb = Boolean(findSiteEntry(cleanedFileQuery)) || /^https?:\/\//.test(cleanedFileQuery);
+
+    if (
+      cleanedFileQuery &&
+      !isDomain &&
+      !isChainedWeb &&
+      (hasPersonalHint || hasFileExt || (!isKnownWeb && /^[a-z0-9._\- ]{2,40}$/i.test(cleanedFileQuery)))
+    ) {
+      return {
+        payload: { kind: "file_search", id: "open", value: cleanedFileQuery },
+        label: `Open "${cleanedFileQuery}"`,
+      };
     }
   }
 

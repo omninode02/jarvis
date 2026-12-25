@@ -42,6 +42,11 @@ const START_HIDDEN = process.argv.includes("--hidden");
 
 let gestureProcess = null;
 let gestureBuffer = "";
+let whisperProcess = null;
+let whisperBuffer = "";
+let whisperReady = false;
+let whisperReadyPromise = null;
+const whisperPending = new Map();
 let gestureStatus = {
   active: false,
   starting: false,
@@ -131,6 +136,172 @@ function resolveGestureSidecar() {
     command: "uv",
     args,
   };
+}
+
+function resolveWhisperSidecar() {
+  const devDir = path.resolve(__dirname, "..", "python-gesture");
+  const packagedDir = path.join(process.resourcesPath || "", "python-gesture");
+  const isDev = fs.existsSync(path.join(devDir, "whisper_service.py"));
+  const sidecarDir = isDev ? devDir : packagedDir;
+  const scriptPath = path.join(sidecarDir, "whisper_service.py");
+  if (!fs.existsSync(scriptPath)) return null;
+
+  const writableVenvDir = isDev
+    ? path.join(devDir, ".venv")
+    : path.join(app.getPath("userData"), "python-gesture-venv");
+  const modelDir = isDev
+    ? path.join(devDir, "models", "whisper")
+    : path.join(app.getPath("userData"), "whisper-models");
+  const venvPython = path.join(writableVenvDir, "Scripts", "python.exe");
+  if (fs.existsSync(venvPython)) {
+    return {
+      sidecarDir,
+      writableVenvDir,
+      command: venvPython,
+      args: [scriptPath, "--model-dir", modelDir],
+    };
+  }
+  const args = isDev
+    ? ["run", "--no-sync", "--directory", sidecarDir, "python", "whisper_service.py", "--model-dir", modelDir]
+    : ["run", "--directory", sidecarDir, "python", "whisper_service.py", "--model-dir", modelDir];
+  return { sidecarDir, writableVenvDir, command: "uv", args };
+}
+
+function stopWhisperWorker() {
+  if (whisperProcess) {
+    try {
+      whisperProcess.stdin?.write("quit\n");
+    } catch {
+      /* ignore */
+    }
+    try {
+      whisperProcess.kill();
+    } catch {
+      /* ignore */
+    }
+    whisperProcess = null;
+  }
+  whisperReady = false;
+  whisperReadyPromise = null;
+  for (const [, pending] of whisperPending) {
+    clearTimeout(pending.timer);
+    pending.resolve({ ok: false, error: "Local Whisper worker stopped." });
+  }
+  whisperPending.clear();
+}
+
+function ensureWhisperWorker() {
+  if (whisperProcess && whisperReady) return Promise.resolve({ ok: true });
+  if (whisperReadyPromise) return whisperReadyPromise;
+
+  const spec = resolveWhisperSidecar();
+  if (!spec) {
+    return Promise.resolve({ ok: false, error: "Local Whisper worker script not found." });
+  }
+
+  whisperReadyPromise = new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+
+    const child = spawn(spec.command, spec.args, {
+      cwd: spec.sidecarDir,
+      env: { ...process.env, UV_PROJECT_ENVIRONMENT: spec.writableVenvDir },
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    whisperProcess = child;
+    whisperBuffer = "";
+
+    const startupTimer = setTimeout(() => {
+      if (!whisperReady) {
+        finish({ ok: false, error: "Local Whisper startup timed out." });
+      }
+    }, 45_000);
+
+    child.stdout.on("data", (chunk) => {
+      whisperBuffer += chunk.toString("utf8");
+      let nl = whisperBuffer.indexOf("\n");
+      while (nl !== -1) {
+        const line = whisperBuffer.slice(0, nl).trim();
+        whisperBuffer = whisperBuffer.slice(nl + 1);
+        if (line) {
+          try {
+            const msg = JSON.parse(line);
+            if (msg.event === "ready") {
+              whisperReady = true;
+              clearTimeout(startupTimer);
+              finish({ ok: true });
+            } else if (msg.event === "error") {
+              clearTimeout(startupTimer);
+              finish({ ok: false, error: String(msg.error || "Whisper failed to start.") });
+            } else if (msg.id && whisperPending.has(String(msg.id))) {
+              const entry = whisperPending.get(String(msg.id));
+              whisperPending.delete(String(msg.id));
+              clearTimeout(entry.timer);
+              entry.resolve({
+                ok: Boolean(msg.ok),
+                text: typeof msg.text === "string" ? msg.text : "",
+                error: typeof msg.error === "string" ? msg.error : undefined,
+              });
+            }
+          } catch {
+            /* ignore non-JSON line */
+          }
+        }
+        nl = whisperBuffer.indexOf("\n");
+      }
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(startupTimer);
+      whisperProcess = null;
+      whisperReady = false;
+      whisperReadyPromise = null;
+      finish({ ok: false, error: err.message || "Failed to launch local Whisper." });
+    });
+
+    child.on("exit", () => {
+      clearTimeout(startupTimer);
+      whisperProcess = null;
+      whisperReady = false;
+      whisperReadyPromise = null;
+      finish({ ok: false, error: "Local Whisper worker exited." });
+    });
+  });
+
+  return whisperReadyPromise;
+}
+
+async function transcribeLocal(payload) {
+  const ready = await ensureWhisperWorker();
+  if (!ready.ok || !whisperProcess || !whisperProcess.stdin) {
+    return { ok: false, error: ready.error || "Local Whisper unavailable." };
+  }
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      whisperPending.delete(id);
+      resolve({ ok: false, error: "Local Whisper transcription timed out." });
+    }, 15_000);
+    whisperPending.set(id, { resolve, timer });
+    try {
+      whisperProcess.stdin.write(
+        JSON.stringify({
+          id,
+          audioBase64: String(payload?.audioBase64 || ""),
+          lang: String(payload?.lang || "en"),
+        }) + "\n",
+      );
+    } catch (err) {
+      clearTimeout(timer);
+      whisperPending.delete(id);
+      resolve({ ok: false, error: err instanceof Error ? err.message : "Write failed." });
+    }
+  });
 }
 
 function showDesktopAlert(title, body, opts = {}) {
@@ -911,12 +1082,14 @@ ipcMain.handle("ollama-chat-start", (event, payload) =>
   }),
 );
 ipcMain.on("ollama-chat-abort", (_e, requestId) => abortOllamaChat(requestId));
+ipcMain.handle("transcribe-local", (_e, payload) => transcribeLocal(payload));
 
 app.whenReady().then(() => {
   createWindow();
   createTray();
   registerVoiceShortcut(activeShortcut);
   void warmupOllama();
+  setTimeout(() => void ensureWhisperWorker(), 1500);
   const cfg = loadGestureConfig();
   if (cfg.enabled && cfg.permission === "granted") {
     void setGestureEnabled(true);
@@ -931,11 +1104,13 @@ app.on("before-quit", () => {
   isQuitting = true;
   if (liveEyeWin && !liveEyeWin.isDestroyed()) liveEyeWin.close();
   stopGestureSidecar(false);
+  stopWhisperWorker();
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopGestureSidecar(false);
+  stopWhisperWorker();
 });
 
 app.on("window-all-closed", () => {

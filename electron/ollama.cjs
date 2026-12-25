@@ -225,7 +225,7 @@ async function streamOllamaChat(payload, sendEvent) {
         model,
         messages,
         stream: true,
-        keep_alive: "30m",
+        keep_alive: "60m",
         options: {
           temperature: typeof payload?.temperature === "number" ? payload.temperature : 0.6,
           repeat_penalty: 1.2,
@@ -233,7 +233,8 @@ async function streamOllamaChat(payload, sendEvent) {
           top_p: 0.9,
           top_k: 40,
           num_ctx: 1024,
-          num_predict: typeof payload?.maxTokens === "number" ? payload.maxTokens : 160,
+          num_batch: 512,
+          num_predict: typeof payload?.maxTokens === "number" ? payload.maxTokens : 110,
         },
       }),
       signal: controller.signal,

@@ -42,7 +42,13 @@ type SpeechWindow = Window & {
   SpeechRecognition?: new () => SpeechRecognitionLike;
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
   webkitAudioContext?: typeof AudioContext;
-  jarvisDesktop?: { isDesktop?: boolean };
+  jarvisDesktop?: {
+    isDesktop?: boolean;
+    transcribeLocal?: (payload: {
+      audioBase64: string;
+      lang?: string;
+    }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  };
 };
 
 type VoiceOptions = {
@@ -210,7 +216,7 @@ export function useVoice({
               if (mediaRecorderRef.current?.state === "recording") {
                 mediaRecorderRef.current.stop();
               }
-            }, 650);
+            }, 550);
           }
         }
 
@@ -504,7 +510,7 @@ export function useVoice({
     let recorder: MediaRecorder;
     try {
       recorder = mimeType
-        ? new MediaRecorder(streamRef.current, { mimeType, audioBitsPerSecond: 64000 })
+        ? new MediaRecorder(streamRef.current, { mimeType, audioBitsPerSecond: 32000 })
         : new MediaRecorder(streamRef.current);
     } catch {
       cbRef.current.onError?.("Audio recording is unsupported on this device.");
@@ -537,6 +543,38 @@ export function useVoice({
       }
 
       cbRef.current.onInterim?.("Transcribing…");
+      const w = window as SpeechWindow;
+      if (w.jarvisDesktop?.transcribeLocal) {
+        void blob
+          .arrayBuffer()
+          .then(async (buf) => {
+            const bytes = new Uint8Array(buf);
+            let binary = "";
+            for (let i = 0; i < bytes.length; i += 0x8000) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            }
+            const res = await w.jarvisDesktop!.transcribeLocal!({
+              audioBase64: btoa(binary),
+              lang,
+            });
+            if (res.ok) {
+              const transcript = (res.text ?? "").trim();
+              if (transcript && !isEchoMatch(transcript, recentSpokenRef.current)) {
+                resultRef.current?.(transcript);
+              }
+              cbRef.current.onInterim?.("");
+              return;
+            }
+            cbRef.current.onError?.(res.error || "Local Whisper transcription failed.");
+            cbRef.current.onInterim?.("");
+          })
+          .catch(() => {
+            cbRef.current.onError?.("Local Whisper transcription failed.");
+            cbRef.current.onInterim?.("");
+          });
+        return;
+      }
+
       const form = new FormData();
       form.append("audio", blob, "voice.webm");
       form.append("lang", lang);

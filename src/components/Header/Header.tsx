@@ -113,29 +113,30 @@ export function Header({
             <span className="hidden md:inline">{gestureActive ? "Gestures On" : "Gestures"}</span>
           </button>
         )}
-        {HAS_EXTERNAL_MOBILE_DOWNLOAD ? (
-          <a
-            href={MOBILE_DOWNLOAD_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Download Mobile Edition"
-            aria-label="Download Mobile Edition"
-            className={pillBtn}
-          >
-            <Smartphone className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden md:inline">Mobile</span>
-          </a>
-        ) : (
-          <Link
-            to="/mobile"
-            title="Get Mobile Edition (Android & iOS)"
-            aria-label="Get Mobile Edition"
-            className={pillBtn}
-          >
-            <Smartphone className="size-3.5 text-[color:var(--neon)]" />
-            <span className="hidden md:inline">Mobile</span>
-          </Link>
-        )}
+        {!isDesktop &&
+          (HAS_EXTERNAL_MOBILE_DOWNLOAD ? (
+            <a
+              href={MOBILE_DOWNLOAD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Download Mobile Edition"
+              aria-label="Download Mobile Edition"
+              className={pillBtn}
+            >
+              <Smartphone className="size-3.5 text-[color:var(--neon)]" />
+              <span className="hidden md:inline">Mobile</span>
+            </a>
+          ) : (
+            <Link
+              to="/mobile"
+              title="Get Mobile Edition (Android & iOS)"
+              aria-label="Get Mobile Edition"
+              className={pillBtn}
+            >
+              <Smartphone className="size-3.5 text-[color:var(--neon)]" />
+              <span className="hidden md:inline">Mobile</span>
+            </Link>
+          ))}
         {signedIn ? (
           <button
             type="button"

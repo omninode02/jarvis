@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   ollamaPullModel: (opts) => ipcRenderer.invoke("ollama-pull-model", opts),
   ollamaChatStart: (payload) => ipcRenderer.invoke("ollama-chat-start", payload),
   ollamaChatAbort: (requestId) => ipcRenderer.send("ollama-chat-abort", String(requestId || "")),
+  transcribeLocal: (payload) => ipcRenderer.invoke("transcribe-local", payload),
   onOllamaChatEvent: (cb) => listen("ollama-chat-event", cb),
   onOllamaPullProgress: (cb) => listen("ollama-pull-progress", cb),
   onAutoLaunchChange: (cb) => listen("auto-launch-changed", cb),

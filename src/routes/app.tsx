@@ -4,7 +4,6 @@ import { createPortal } from "react-dom";
 import { AlarmClock, BellRing, Radio, Timer, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
-import { CrispPlayer } from "@/components/Player/CrispPlayer";
 import { LiveMode } from "@/components/Live/LiveMode";
 import { LeftSidebar, type LeftQuickAction } from "@/components/Sidebar/LeftSidebar";
 import { type AiStats } from "@/components/Stats/StatsSidebar";
@@ -828,15 +827,38 @@ function Index() {
 
       try {
         const isEco = settings.personaPreset === "day-to-day";
+        const isCoderX = settings.personaPreset === "coderx";
         const desktopBridge = getDesktopBridge();
         const deepResearch = Boolean(
           image || settings.webSearchEnabled || isDeepResearchQuery(text),
         );
+        const requiresCloud = Boolean(deepResearch || isCoderX);
         const useLocalOllama = Boolean(
-          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !deepResearch,
+          desktopBridge?.ollamaChatStart && settings.aiMode === "local" && !requiresCloud,
         );
+        if (requiresCloud && isDesktopApp) {
+          const hasAnyApiKey = Object.values(settings.apiKeys ?? {}).some((k) =>
+            Boolean(k?.trim()),
+          );
+          if (!hasAnyApiKey) {
+            toast.info(
+              isCoderX
+                ? "CoderX mode requires an API key in Settings -> AI & Keys."
+                : "Deep Research requires an API key in Settings -> AI & Keys.",
+              {
+                action: {
+                  label: "Setup Key",
+                  onClick: () => {
+                    setSettingsTab("providers");
+                    setSettingsOpen(true);
+                  },
+                },
+              },
+            );
+          }
+        }
         const sourceMessages = opts?.baseMessages ?? messages;
-        const maxHistoryTurns = useLocalOllama ? (isEco ? 4 : 6) : isEco ? 6 : 20;
+        const maxHistoryTurns = useLocalOllama ? 4 : isEco ? 6 : 20;
         const history = [
           // Older turns are sent as text only — image bytes stay with the latest turn.
           ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(
@@ -914,7 +936,7 @@ function Index() {
             { id: assistantId, role: "assistant", content: "", at: Date.now() },
           ]);
 
-          const factsList = memory.facts.slice(-4).map((f) => f.text);
+          const factsList = memory.facts.slice(-3).map((f) => f.text);
           const localSystem = [
             `You are ${settings.assistantName}, a helpful desktop AI assistant built by ROSHAN, Founder & CEO of INDUS FORGE.`,
             `Address the user as "${settings.userName}".`,
@@ -1887,17 +1909,6 @@ function Index() {
                 </button>
               </div>
             </div>
-
-            <CrispPlayer
-              compact
-              speaking={voice.speaking}
-              lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content}
-              onReplayVoice={() => {
-                const last = [...messages].reverse().find((m) => m.role === "assistant")?.content;
-                if (last) say(last);
-              }}
-              onStopVoice={() => voice.stopSpeaking()}
-            />
           </section>
 
           {/* Desktop Center HUD (hidden on <md so mobile stays minimalist) */}
@@ -2013,19 +2024,6 @@ function Index() {
                     {chip.label}
                   </button>
                 ))}
-              </div>
-              <div className="mt-3 w-full">
-                <CrispPlayer
-                  speaking={voice.speaking}
-                  lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content}
-                  onReplayVoice={() => {
-                    const last = [...messages]
-                      .reverse()
-                      .find((m) => m.role === "assistant")?.content;
-                    if (last) say(last);
-                  }}
-                  onStopVoice={() => voice.stopSpeaking()}
-                />
               </div>
             </div>
             <p className="hidden flex-wrap items-center justify-center gap-x-2 pt-3 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:flex">

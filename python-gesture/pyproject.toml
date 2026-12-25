@@ -7,4 +7,6 @@ dependencies = [
   "opencv-python>=4.10.0",
   "mediapipe>=0.10.14",
   "pyttsx3>=2.91",
+  "faster-whisper>=1.2.1",
+  "av>=12,<14",
 ]

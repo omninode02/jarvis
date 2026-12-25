@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { MapPin, Plus, Radio, Settings, Timer } from "lucide-react";
 import { STATION } from "@/services/weather";
 import { DiagnosticsPanel } from "@/components/Diagnostics/DiagnosticsPanel";
-import { StatsSidebar, type AiStats } from "@/components/Stats/StatsSidebar";
+import { type AiStats } from "@/components/Stats/StatsSidebar";
 import type { Diagnostics } from "@/hooks/useDiagnostics";
 
 export type LeftQuickAction = "live" | "new-thread" | "focus" | "settings";
@@ -99,8 +99,6 @@ export function LeftSidebar({ diag, facts, pending, stats, onQuickAction }: Prop
       )}
 
       <DiagnosticsPanel diag={diag} facts={facts} pending={pending} />
-
-      <StatsSidebar stats={stats} showAiStats={false} />
     </aside>
   );
 }
