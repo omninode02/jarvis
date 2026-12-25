@@ -154,6 +154,9 @@ def classify_posture(
     if index_open and middle_open and ring_open and pinky_open and not thumb_open:
         return ("four", pinch_ratio)
 
+    if index_open and pinky_open and not middle_open and not ring_open:
+        return ("drag", pinch_ratio)
+
     if index_open and middle_open and ring_open and not pinky_open:
         return ("three", pinch_ratio)
 
@@ -206,6 +209,7 @@ class GestureStateMachine:
         self._four_prev_y: float | None = None
         self._volume_cooldown_until = 0.0
         self._switch_cooldown_until = 0.0
+        self._dragging = False
 
         self._cursor_x: float | None = None
         self._cursor_y: float | None = None
@@ -255,11 +259,19 @@ class GestureStateMachine:
     def update(self, landmarks: Sequence[LandmarkLike] | None, now: float) -> list[GestureEvent]:
         """Processes one frame of landmarks and returns ordered gesture events."""
         if not landmarks or len(landmarks) < 21:
+            was_dragging = self._dragging
+            self._dragging = False
             self.reset_hand()
+            if was_dragging:
+                return [GestureEvent(action="drag_end", label="Drag Released", speech="Released")]
             return []
 
         posture, _ = classify_posture(landmarks, self._pinching, self.config)
         events: list[GestureEvent] = []
+
+        if self._dragging and posture != "drag":
+            self._dragging = False
+            events.append(GestureEvent(action="drag_end", label="Drag Released", speech="Released"))
 
         if posture != "palm":
             self._palm_start = None
@@ -317,7 +329,30 @@ class GestureStateMachine:
                     )
                 )
 
-        if posture == "pointer":
+        if posture == "drag":
+            cx, cy = self._map_cursor(landmarks[INDEX_TIP].x, landmarks[INDEX_TIP].y)
+            if not self._dragging:
+                self._dragging = True
+                speech = "Grabbing, move to drag" if self._should_speak_posture("drag", now) else None
+                events.append(
+                    GestureEvent(
+                        action="drag_start",
+                        label="Index + Pinky · Grab & Move",
+                        speech=speech,
+                        x=cx,
+                        y=cy,
+                    )
+                )
+            else:
+                events.append(
+                    GestureEvent(
+                        action="drag_move",
+                        label="Dragging",
+                        x=cx,
+                        y=cy,
+                    )
+                )
+        elif posture == "pointer":
             cx, cy = self._map_cursor(landmarks[INDEX_TIP].x, landmarks[INDEX_TIP].y)
             speech = (
                 "Pointing, cursor active"

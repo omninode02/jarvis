@@ -53,6 +53,16 @@ def left_click() -> None:
     user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
 
 
+def mouse_down() -> None:
+    """Presses and holds the left mouse button to start dragging an app or folder."""
+    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+
+
+def mouse_up() -> None:
+    """Releases the left mouse button to drop the dragged item."""
+    user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+
+
 def right_click() -> None:
     """Triggers a right mouse click at the current cursor position."""
     user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)

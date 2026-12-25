@@ -52,6 +52,11 @@ const MOUSE_GESTURES = [
     action: "Right Click",
     tip: "Hold index, middle, and ring fingers extended for ~0.4s to open context menus.",
   },
+  {
+    gesture: "Index + Pinky (Drag & Drop)",
+    action: "Select & Move App / Folder",
+    tip: "Point at a window title bar, folder, or file, raise Index + Pinky to grab & move it, then lower pinky to drop.",
+  },
 ];
 
 const SYSTEM_GESTURES = [

@@ -89,6 +89,15 @@ def dispatch_action(
             detail["cursor"] = [px, py]
         elif event.action == "click":
             win_actions.left_click()
+        elif event.action == "drag_start":
+            if event.x is not None and event.y is not None:
+                win_actions.move_cursor_norm(event.x, event.y)
+            win_actions.mouse_down()
+        elif event.action == "drag_move" and event.x is not None and event.y is not None:
+            px, py = win_actions.move_cursor_norm(event.x, event.y)
+            detail["cursor"] = [px, py]
+        elif event.action == "drag_end":
+            win_actions.mouse_up()
         elif event.action == "right_click":
             win_actions.right_click()
         elif event.action == "scroll" and event.delta_y is not None:
@@ -114,8 +123,8 @@ def dispatch_action(
     if event.speech and speaker is not None:
         speaker.say(event.speech)
 
-    # Emit cursor updates less noisily than discrete actions; discrete actions always emit.
-    if event.action != "move_cursor" or event.speech is not None:
+    # Emit cursor/drag_move updates less noisily than discrete actions; discrete actions always emit.
+    if event.action not in {"move_cursor", "drag_move"} or event.speech is not None:
         emit(
             "gesture",
             action=event.action,
@@ -277,6 +286,11 @@ def run_service(args: argparse.Namespace) -> int:
         return 0
     finally:
         stop_event.set()
+        if not args.dry_run_actions:
+            try:
+                win_actions.mouse_up()
+            except Exception:
+                pass
         if landmarker is not None:
             landmarker.close()
         if cap is not None:
@@ -471,6 +485,23 @@ def run_self_test(args: argparse.Namespace) -> int:
     ev = m.update(_sim_hand(), 1.55)
     checks.append(
         {"name": "Closed Fist", "action": "media_play_pause", "passed": any(e.action == "media_play_pause" for e in ev)}
+    )
+
+    # 10. Index + Pinky -> Select & Move (Drag)
+    m = GestureStateMachine()
+    ev_start = m.update(_sim_hand(index_open=True, pinky_open=True), 1.0)
+    ev_move = m.update(_sim_hand(index_open=True, pinky_open=True, x_shift=0.10), 1.1)
+    ev_end = m.update(_sim_hand(index_open=True), 1.2)
+    checks.append(
+        {
+            "name": "Index + Pinky (Drag & Move)",
+            "action": "drag_start / drag_move / drag_end",
+            "passed": (
+                any(e.action == "drag_start" for e in ev_start)
+                and any(e.action == "drag_move" for e in ev_move)
+                and any(e.action == "drag_end" for e in ev_end)
+            ),
+        }
     )
 
     all_passed = all(bool(c["passed"]) for c in checks)

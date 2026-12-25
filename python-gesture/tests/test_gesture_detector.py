@@ -176,6 +176,21 @@ class GestureDetectorTests(unittest.TestCase):
         ev_sw = machine.update(four_swipe, 1.6)
         self.assertEqual([e.action for e in ev_sw], ["switch_window_next"])
 
+    def test_drag_selects_moves_and_releases(self) -> None:
+        machine = GestureStateMachine()
+        drag_hand = make_hand(index_open=True, pinky_open=True)
+        posture, _ = classify_posture(drag_hand)
+        self.assertEqual(posture, "drag")
+
+        ev1 = machine.update(drag_hand, 1.0)
+        self.assertEqual([e.action for e in ev1], ["drag_start"])
+
+        ev2 = machine.update(make_hand(index_open=True, pinky_open=True, index_tip_xy=(0.40, 0.35)), 1.05)
+        self.assertEqual([e.action for e in ev2], ["drag_move"])
+
+        ev3 = machine.update(make_hand(index_open=True), 1.15)
+        self.assertEqual([e.action for e in ev3], ["drag_end", "move_cursor"])
+
 
 if __name__ == "__main__":
     unittest.main()
