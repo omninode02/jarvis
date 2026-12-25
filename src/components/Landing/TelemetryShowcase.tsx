@@ -66,20 +66,20 @@ const VOICE_TABS: (typeof DEFAULT_VOICE_TAB)[] = [
   DEFAULT_VOICE_TAB,
   {
     id: "fallback-chain",
-    label: "Multi-LLM Core",
-    tag: "POST // /api/chat",
-    title: "Automatic Multi-Provider Fallback Orchestration",
+    label: "Local Ollama + Cloud",
+    tag: "LOCAL // OLLAMA + EDGE",
+    title: "Pre-Warmed Local Ollama & Multi-Provider Cloud Fallback",
     summary:
-      "Server-side streaming orchestrator routes seamlessly across OpenAI, Gemini, Groq, xAI, and OpenRouter—using shared edge secrets or your own Settings keys.",
+      "Runs everyday conversations on local Ollama (llama3.2:1b) with 0 API credits and startup pre-warming, while deep research & web search seamlessly use cloud models.",
     bullets: [
-      "Deterministic provider failover if an upstream quota or endpoint stalls",
-      "Image attachment support plus persona presets and C verification sandbox tools",
-      "Cloudflare Workers rate limiting protects server-side AI credits at the edge",
+      "Pre-warmed local Ollama engine with repeat-loop guard & sub-second streaming",
+      "Automatic cloud fallback across OpenAI, Gemini, Groq, xAI, and OpenRouter",
+      "Image attachment support plus CoderX C11/Python verification tools",
     ],
     telemetry: [
-      { label: "Providers", value: "5+ Model Backends", accent: "gold" },
-      { label: "Delivery", value: "Token-Streamed SSE", accent: "cyan" },
-      { label: "API Quota", value: "30 req / 60s", accent: "cyan" },
+      { label: "Local Engine", value: "Ollama llama3.2:1b", accent: "gold" },
+      { label: "Cloud Fallback", value: "5+ Model Backends", accent: "cyan" },
+      { label: "Local Credits", value: "0 Credits Used", accent: "cyan" },
     ],
   },
   {
@@ -106,30 +106,30 @@ const SYSTEM_CAPABILITIES = [
   {
     icon: Mic,
     code: "SYS-01",
-    title: "Hands-Free Wake & Hotkeys",
+    title: "Low-Latency Voice & Hotkeys",
     detail:
-      "Trigger listening via your custom wake phrase or global desktop hotkey shortcuts like Ctrl+Shift+J and Alt+Space.",
+      "650ms end-of-speech turn-taking, live Robotic Eyes overlay, and global shortcuts like Ctrl+Shift+J and Alt+Space.",
   },
   {
     icon: BellRing,
     code: "SYS-02",
-    title: "Proactive Focus & Reminders",
+    title: "Stark Protocols (Ctrl+K)",
     detail:
-      "Natural-language focus timers, snoozeable desktop alerts, task tracking, and proactive follow-up suggestions.",
+      "Launch Morning Briefing, Deep Focus (25m), CoderX Workspace, Night Ops, Diagnostics, and Clipboard Neural Guard in one keystroke.",
   },
   {
     icon: Compass,
     code: "SYS-03",
-    title: "Orbital Quick-Launch Ring",
+    title: "Chained App & Web Commands",
     detail:
-      "Radial launch ring right around the neural core for instant opening of web apps, tools, and voice-driven navigation.",
+      "Say \"open YouTube and search for...\" or issue follow-up search and play commands inside the app you just opened.",
   },
   {
     icon: PictureInPicture2,
     code: "SYS-04",
-    title: "Floating Popout & PiP Window",
+    title: "10-Gesture Vision & Simulator",
     detail:
-      "Detach a compact always-on-top mini Orb overlay via Document Picture-in-Picture or the Electron desktop tray.",
+      "Touchless Python MediaPipe cursor, Index+Pinky drag-and-drop, Open Palm launch, plus a dedicated Gesture Simulator tab in Settings.",
   },
   {
     icon: Database,
@@ -557,10 +557,14 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                     <span className="font-mono text-slate-300">Cursor · Vertical Scroll</span>
                   </li>
                   <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
+                    <span className="font-mono text-cyan-200">Index + Pinky Hold</span>
+                    <span className="font-mono text-amber-300">Select &amp; Move (Drag &amp; Drop)</span>
+                  </li>
+                  <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
                     <span className="font-mono text-cyan-200">
                       Open Palm Hold · Closed Fist Hold
                     </span>
-                    <span className="font-mono text-slate-300">Voice Wake · Media Toggle</span>
+                    <span className="font-mono text-slate-300">Open J.A.R.V.I.S. · Media Toggle</span>
                   </li>
                 </ul>
                 <p className="flex items-center gap-2 font-mono text-[0.7rem] text-cyan-200">

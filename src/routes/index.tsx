@@ -185,7 +185,7 @@ function LandingPage() {
                 J.A.R.V.I.S.
               </span>
               <span className="mt-0.5 block font-mono text-[0.6rem] tracking-[0.2em] text-amber-300/90 uppercase">
-                Indus Forge · OS v5.75
+                Indus Forge · OS v6.0
               </span>
             </div>
           </Link>
@@ -360,9 +360,9 @@ function LandingPage() {
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
-                J.A.R.V.I.S. AI OS unites full-duplex WebSocket voice, resilient multi-provider AI
-                failover, cited web grounding, and a synchronized Windows desktop companion inside
-                one responsive telemetry HUD.
+                J.A.R.V.I.S. AI OS unites pre-warmed local Ollama AI, low-latency voice &amp;
+                chained app commands, Stark Command Protocols (Ctrl+K), and Python webcam hand
+                gestures inside one synchronized desktop &amp; web HUD.
               </p>
 
               {/* Primary CTA Cluster */}
