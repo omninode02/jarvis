@@ -53,13 +53,24 @@ def main(args: argparse.Namespace) -> int:
         return 0
 
     try:
-        model = WhisperModel(
-            args.model,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(model_dir),
-            cpu_threads=max(2, min(4, os.cpu_count() or 4)),
-        )
+        try:
+            model = WhisperModel(
+                args.model,
+                device="cpu",
+                compute_type="int8",
+                download_root=str(model_dir),
+                local_files_only=True,
+                cpu_threads=max(2, min(4, os.cpu_count() or 4)),
+            )
+        except Exception:
+            model = WhisperModel(
+                args.model,
+                device="cpu",
+                compute_type="int8",
+                download_root=str(model_dir),
+                local_files_only=False,
+                cpu_threads=max(2, min(4, os.cpu_count() or 4)),
+            )
     except Exception as exc:
         emit({"event": "error", "error": f"Failed to load local Whisper model: {exc}"})
         return 1
@@ -94,8 +105,7 @@ def main(args: argparse.Namespace) -> int:
                 audio_stream,
                 beam_size=1,
                 best_of=1,
-                vad_filter=True,
-                vad_parameters={"min_silence_duration_ms": 250},
+                vad_filter=False,
                 without_timestamps=True,
                 language=language,
             )

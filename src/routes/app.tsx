@@ -1374,9 +1374,10 @@ function Index() {
     scopeKey,
   ]);
 
-  // Voice activation: always-on wake word ("Hey Jarvis") when enabled in settings.
+  // Voice activation: always-on wake word ("Hey Jarvis") + finger-snap activation.
   const wake = useWakeWord({
-    enabled: signedIn && settings.wakeWord && !booting && !convo,
+    enabled: settings.wakeWord && !booting && !convo,
+    snapEnabled: true,
     phrase: settings.wakePhrase,
     lang: settings.micLang,
     paused: booting || busy || convo || voice.listening || voice.speaking || settingsOpen,

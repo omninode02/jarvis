@@ -102,6 +102,20 @@ function broadcastGestureStatus() {
   rebuildTrayMenu();
 }
 
+function resolveUvBinary() {
+  const candidates = ["uv"];
+  if (process.platform === "win32") {
+    if (process.env.USERPROFILE) {
+      candidates.push(path.join(process.env.USERPROFILE, ".local", "bin", "uv.exe"));
+      candidates.push(path.join(process.env.USERPROFILE, ".cargo", "bin", "uv.exe"));
+    }
+    if (process.env.LOCALAPPDATA) {
+      candidates.push(path.join(process.env.LOCALAPPDATA, "Programs", "uv", "uv.exe"));
+    }
+  }
+  return candidates.find((c) => !c.includes(path.sep) || fs.existsSync(c)) || "uv";
+}
+
 function resolveGestureSidecar() {
   const devDir = path.resolve(__dirname, "..", "python-gesture");
   const packagedDir = path.join(process.resourcesPath || "", "python-gesture");
@@ -116,7 +130,10 @@ function resolveGestureSidecar() {
     ? path.join(devDir, ".venv")
     : path.join(app.getPath("userData"), "python-gesture-venv");
   const venvPython = path.join(writableVenvDir, "Scripts", "python.exe");
-  if (fs.existsSync(venvPython)) {
+  const hasMediapipe = fs.existsSync(
+    path.join(writableVenvDir, "Lib", "site-packages", "mediapipe"),
+  );
+  if (fs.existsSync(venvPython) && hasMediapipe) {
     return {
       sidecarDir,
       writableVenvDir,
@@ -128,12 +145,12 @@ function resolveGestureSidecar() {
   // Use UV_PROJECT_ENVIRONMENT in userData so packaged apps never write into read-only Program Files.
   const args = isDev
     ? ["run", "--no-sync", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"]
-    : ["run", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"];
+    : ["run", "--frozen", "--directory", sidecarDir, "python", "gesture_service.py", "--permission-granted"];
 
   return {
     sidecarDir,
     writableVenvDir,
-    command: "uv",
+    command: resolveUvBinary(),
     args,
   };
 }
@@ -166,8 +183,8 @@ function resolveWhisperSidecar() {
   }
   const args = isDev
     ? ["run", "--no-sync", "--directory", sidecarDir, "python", "whisper_service.py", "--model-dir", modelDir]
-    : ["run", "--directory", sidecarDir, "python", "whisper_service.py", "--model-dir", modelDir];
-  return { sidecarDir, writableVenvDir, command: "uv", args };
+    : ["run", "--frozen", "--directory", sidecarDir, "python", "whisper_service.py", "--model-dir", modelDir];
+  return { sidecarDir, writableVenvDir, command: resolveUvBinary(), args };
 }
 
 function stopWhisperWorker() {
@@ -977,7 +994,14 @@ ipcMain.on("focus-main", () => {
   if (popoutMode) exitPopout();
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
+  mainWin.setAlwaysOnTop(true, "screen-saver");
+  mainWin.moveTop();
   mainWin.focus();
+  setTimeout(() => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.setAlwaysOnTop(false);
+    }
+  }, 160);
 });
 
 ipcMain.on("live-mini", (_e, on) => {

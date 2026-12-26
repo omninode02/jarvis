@@ -118,6 +118,7 @@ export function useVoice({
   const mediaChunksRef = useRef<BlobPart[]>([]);
   const forceRecorderRef = useRef(false);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maxRecordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heardSpeechRef = useRef(false);
   const wantListeningRef = useRef(false);
   const pausedForSpeechRef = useRef(false);
@@ -158,6 +159,10 @@ export function useVoice({
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
+    }
+    if (maxRecordTimerRef.current) {
+      clearTimeout(maxRecordTimerRef.current);
+      maxRecordTimerRef.current = null;
     }
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -204,7 +209,7 @@ export function useVoice({
 
         const rec = mediaRecorderRef.current;
         if (rec && rec.state === "recording") {
-          if (rms > 0.008) {
+          if (rms > 0.003) {
             heardSpeechRef.current = true;
             if (silenceTimerRef.current) {
               clearTimeout(silenceTimerRef.current);
@@ -383,6 +388,10 @@ export function useVoice({
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
+    if (maxRecordTimerRef.current) {
+      clearTimeout(maxRecordTimerRef.current);
+      maxRecordTimerRef.current = null;
+    }
     if (mediaRecorderRef.current?.state === "recording") {
       try {
         mediaRecorderRef.current.stop();
@@ -559,10 +568,15 @@ export function useVoice({
             });
             if (res.ok) {
               const transcript = (res.text ?? "").trim();
-              if (transcript && !isEchoMatch(transcript, recentSpokenRef.current)) {
-                resultRef.current?.(transcript);
+              if (transcript) {
+                if (!isEchoMatch(transcript, recentSpokenRef.current)) {
+                  resultRef.current?.(transcript);
+                }
+                cbRef.current.onInterim?.("");
+              } else {
+                cbRef.current.onInterim?.("Didn't catch that — try speaking closer");
+                setTimeout(() => cbRef.current.onInterim?.(""), 1800);
               }
-              cbRef.current.onInterim?.("");
               return;
             }
             cbRef.current.onError?.(res.error || "Local Whisper transcription failed.");
@@ -610,6 +624,13 @@ export function useVoice({
 
     cbRef.current.onInterim?.("Listening…");
     recorder.start(250);
+    if (maxRecordTimerRef.current) clearTimeout(maxRecordTimerRef.current);
+    maxRecordTimerRef.current = setTimeout(() => {
+      maxRecordTimerRef.current = null;
+      if (mediaRecorderRef.current?.state === "recording") {
+        mediaRecorderRef.current.stop();
+      }
+    }, 6500);
     setListening(true);
     return true;
   }, [lang, stopMeter]);

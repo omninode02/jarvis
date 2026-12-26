@@ -41,6 +41,7 @@ type WakeSpeechWindow = Window & {
   webkitAudioContext?: typeof AudioContext;
   jarvisDesktop?: {
     isDesktop?: boolean;
+    focusMain?: () => void;
     transcribeLocal?: (payload: {
       audioBase64: string;
       lang?: string;
@@ -51,6 +52,8 @@ type WakeSpeechWindow = Window & {
 type WakeOptions = {
   /** Master switch from settings. */
   enabled: boolean;
+  /** Enable finger-snap sound activation (brings app to front & starts listening). */
+  snapEnabled?: boolean;
   /** Wake phrase, e.g. "jarvis" or "hey jarvis". */
   phrase: string;
   lang?: string;
@@ -105,6 +108,7 @@ function fuzzyVariants(phrase: string): string[] {
  */
 export function useWakeWord({
   enabled,
+  snapEnabled = true,
   phrase,
   lang = "en-IN",
   paused = false,
@@ -120,7 +124,7 @@ export function useWakeWord({
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!enabled || paused) {
+    if ((!enabled && !snapEnabled) || paused) {
       setArmed(false);
       return;
     }
@@ -153,10 +157,9 @@ export function useWakeWord({
       return { matched: false };
     };
 
-    // Desktop Electron: use lightweight local VAD + offline Whisper STT (0 API keys).
+    // Desktop Electron: use lightweight local VAD (snap + offline Whisper wake word, 0 API keys).
     if (w.jarvisDesktop?.isDesktop) {
       if (
-        !w.jarvisDesktop.transcribeLocal ||
         typeof navigator === "undefined" ||
         !navigator.mediaDevices?.getUserMedia ||
         typeof MediaRecorder === "undefined"
@@ -167,15 +170,21 @@ export function useWakeWord({
 
       let stream: MediaStream | null = null;
       let ctx: AudioContext | null = null;
-      let rafId: number | null = null;
+      let pollTimer: ReturnType<typeof setInterval> | null = null;
       let recorder: MediaRecorder | null = null;
       let silenceTimer: ReturnType<typeof setTimeout> | null = null;
       let maxCapTimer: ReturnType<typeof setTimeout> | null = null;
       let transcribing = false;
+      let noiseFloor = 0.008;
+      let prevRms = 0;
+      let lastSnapAt = 0;
 
       const cleanup = () => {
         alive = false;
-        if (rafId !== null) cancelAnimationFrame(rafId);
+        if (pollTimer !== null) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
         if (silenceTimer) clearTimeout(silenceTimer);
         if (maxCapTimer) clearTimeout(maxCapTimer);
         try {
@@ -199,8 +208,9 @@ export function useWakeWord({
           stream = await navigator.mediaDevices.getUserMedia({
             audio: {
               echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
+              // Keep noiseSuppression off so sharp percussive finger snaps aren't filtered out.
+              noiseSuppression: false,
+              autoGainControl: false,
             },
           });
           if (!alive) {
@@ -213,14 +223,19 @@ export function useWakeWord({
             return;
           }
           ctx = new AudioCtx();
+          if (ctx.state === "suspended") {
+            void ctx.resume().catch(() => {});
+          }
           const src = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
           analyser.fftSize = 512;
           src.connect(analyser);
           const buf = new Uint8Array(analyser.fftSize);
+          const freqBuf = new Uint8Array(analyser.frequencyBinCount);
           setArmed(true);
 
           const startClip = () => {
+            if (!enabled || !w.jarvisDesktop?.transcribeLocal) return;
             if (!alive || !stream || recorder || transcribing) return;
             const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
               ? "audio/webm;codecs=opus"
@@ -289,12 +304,51 @@ export function useWakeWord({
             if (!alive) return;
             analyser.getByteTimeDomainData(buf);
             let sum = 0;
+            let peak = 0;
             for (let i = 0; i < buf.length; i++) {
               const v = ((buf[i] ?? 128) - 128) / 128;
+              const av = Math.abs(v);
+              if (av > peak) peak = av;
               sum += v * v;
             }
             const rms = Math.sqrt(sum / buf.length);
-            if (rms > 0.014) {
+
+            // Snap detection: sharp impulse (peak > 0.18, sudden rise over ambient floor)
+            // with strong 1.3kHz-7kHz crack compared to low-frequency voice/thuds.
+            if (snapEnabled && Date.now() - lastSnapAt > 1800) {
+              const isSpike =
+                peak > 0.18 &&
+                rms > Math.max(0.025, noiseFloor * 3.8) &&
+                prevRms < rms * 0.65;
+              if (isSpike) {
+                analyser.getByteFrequencyData(freqBuf);
+                let lowSum = 0;
+                for (let b = 1; b <= 6; b++) lowSum += freqBuf[b] ?? 0;
+                let snapSum = 0;
+                let snapMax = 0;
+                for (let b = 14; b <= 75 && b < freqBuf.length; b++) {
+                  const val = freqBuf[b] ?? 0;
+                  snapSum += val;
+                  if (val > snapMax) snapMax = val;
+                }
+                const lowAvg = lowSum / 6;
+                const snapAvg = snapSum / 62;
+                if (snapMax > 105 && snapAvg >= lowAvg * 0.75) {
+                  lastSnapAt = Date.now();
+                  w.jarvisDesktop?.focusMain?.();
+                  setHeard(true);
+                  setTimeout(() => setHeard(false), 1200);
+                  cleanup();
+                  cbRef.current.onWake("");
+                  return;
+                }
+              }
+            }
+
+            noiseFloor = Math.max(0.004, noiseFloor * 0.94 + rms * 0.06);
+            prevRms = rms;
+
+            if (enabled && rms > 0.012) {
               if (!recorder && !transcribing) startClip();
               if (silenceTimer) {
                 clearTimeout(silenceTimer);
@@ -306,9 +360,8 @@ export function useWakeWord({
                 if (recorder?.state === "recording") recorder.stop();
               }, 550);
             }
-            rafId = requestAnimationFrame(tick);
           };
-          tick();
+          pollTimer = setInterval(tick, 20);
         } catch {
           cleanup();
         }

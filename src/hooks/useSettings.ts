@@ -143,7 +143,7 @@ const DEFAULTS: AssistantSettings = {
   micLang: "en-IN",
   micContinuous: true,
   micMode: "continuous",
-  wakeWord: false,
+  wakeWord: true,
   wakePhrase: "Jarvis",
   wakeResponse: "Yes, sir?",
   echoUser: false,
