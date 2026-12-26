@@ -170,20 +170,33 @@ export function useWakeWord({
 
       let stream: MediaStream | null = null;
       let ctx: AudioContext | null = null;
-      let pollTimer: ReturnType<typeof setInterval> | null = null;
+      let processor: ScriptProcessorNode | null = null;
+      let silentGain: GainNode | null = null;
       let recorder: MediaRecorder | null = null;
       let silenceTimer: ReturnType<typeof setTimeout> | null = null;
       let maxCapTimer: ReturnType<typeof setTimeout> | null = null;
       let transcribing = false;
-      let noiseFloor = 0.008;
-      let prevRms = 0;
+      let noiseFloor = 0.006;
       let lastSnapAt = 0;
 
       const cleanup = () => {
         alive = false;
-        if (pollTimer !== null) {
-          clearInterval(pollTimer);
-          pollTimer = null;
+        if (processor) {
+          processor.onaudioprocess = null;
+          try {
+            processor.disconnect();
+          } catch {
+            /* ignore */
+          }
+          processor = null;
+        }
+        if (silentGain) {
+          try {
+            silentGain.disconnect();
+          } catch {
+            /* ignore */
+          }
+          silentGain = null;
         }
         if (silenceTimer) clearTimeout(silenceTimer);
         if (maxCapTimer) clearTimeout(maxCapTimer);
@@ -227,11 +240,12 @@ export function useWakeWord({
             void ctx.resume().catch(() => {});
           }
           const src = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 512;
-          src.connect(analyser);
-          const buf = new Uint8Array(analyser.fftSize);
-          const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+          processor = ctx.createScriptProcessor(512, 1, 1);
+          silentGain = ctx.createGain();
+          silentGain.gain.value = 0;
+          src.connect(processor);
+          processor.connect(silentGain);
+          silentGain.connect(ctx.destination);
           setArmed(true);
 
           const startClip = () => {
@@ -300,55 +314,46 @@ export function useWakeWord({
             }, 4200);
           };
 
-          const tick = () => {
+          processor.onaudioprocess = (ev) => {
             if (!alive) return;
-            analyser.getByteTimeDomainData(buf);
+            const samples = ev.inputBuffer.getChannelData(0);
             let sum = 0;
             let peak = 0;
-            for (let i = 0; i < buf.length; i++) {
-              const v = ((buf[i] ?? 128) - 128) / 128;
-              const av = Math.abs(v);
+            let diffSum = 0;
+            let prev = samples[0] ?? 0;
+            for (let i = 0; i < samples.length; i++) {
+              const s = samples[i] ?? 0;
+              const av = Math.abs(s);
               if (av > peak) peak = av;
-              sum += v * v;
+              sum += s * s;
+              diffSum += Math.abs(s - prev);
+              prev = s;
             }
-            const rms = Math.sqrt(sum / buf.length);
+            const rms = Math.sqrt(sum / samples.length);
+            const diffAvg = diffSum / samples.length;
+            const highFreqRatio = diffAvg / (rms + 1e-6);
 
-            // Snap detection: sharp impulse (peak > 0.18, sudden rise over ambient floor)
-            // with strong 1.3kHz-7kHz crack compared to low-frequency voice/thuds.
-            if (snapEnabled && Date.now() - lastSnapAt > 1800) {
-              const isSpike =
-                peak > 0.18 &&
-                rms > Math.max(0.025, noiseFloor * 3.8) &&
-                prevRms < rms * 0.65;
-              if (isSpike) {
-                analyser.getByteFrequencyData(freqBuf);
-                let lowSum = 0;
-                for (let b = 1; b <= 6; b++) lowSum += freqBuf[b] ?? 0;
-                let snapSum = 0;
-                let snapMax = 0;
-                for (let b = 14; b <= 75 && b < freqBuf.length; b++) {
-                  const val = freqBuf[b] ?? 0;
-                  snapSum += val;
-                  if (val > snapMax) snapMax = val;
-                }
-                const lowAvg = lowSum / 6;
-                const snapAvg = snapSum / 62;
-                if (snapMax > 105 && snapAvg >= lowAvg * 0.75) {
-                  lastSnapAt = Date.now();
-                  w.jarvisDesktop?.focusMain?.();
-                  setHeard(true);
-                  setTimeout(() => setHeard(false), 1200);
-                  cleanup();
-                  cbRef.current.onWake("");
-                  return;
-                }
+            // Continuous block-by-block snap detection: sharp impulse over ambient floor
+            // with high-frequency crack (distinguishes finger snaps from voice/desk thuds).
+            if (snapEnabled && Date.now() - lastSnapAt > 1600) {
+              const isSnap =
+                peak > Math.max(0.06, noiseFloor * 5.0) &&
+                rms > Math.max(0.009, noiseFloor * 2.5) &&
+                highFreqRatio > 0.45;
+              if (isSnap) {
+                lastSnapAt = Date.now();
+                w.jarvisDesktop?.focusMain?.();
+                setHeard(true);
+                setTimeout(() => setHeard(false), 1200);
+                cleanup();
+                cbRef.current.onWake("");
+                return;
               }
             }
 
-            noiseFloor = Math.max(0.004, noiseFloor * 0.94 + rms * 0.06);
-            prevRms = rms;
+            noiseFloor = Math.min(0.05, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
 
-            if (enabled && rms > 0.012) {
+            if (enabled && rms > 0.01) {
               if (!recorder && !transcribing) startClip();
               if (silenceTimer) {
                 clearTimeout(silenceTimer);
@@ -361,7 +366,6 @@ export function useWakeWord({
               }, 550);
             }
           };
-          pollTimer = setInterval(tick, 20);
         } catch {
           cleanup();
         }
