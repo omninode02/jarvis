@@ -96,7 +96,8 @@ export function useSoundTriggers({
             ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
             echoCancellation: false,
             noiseSuppression: false,
-            autoGainControl: true,
+            // Keep AGC off so quiet room sounds aren't amplified into false snap triggers
+            autoGainControl: false,
           },
         });
         if (!alive) {

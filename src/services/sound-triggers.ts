@@ -136,35 +136,35 @@ export class SoundTriggerEngine {
     const sens = Math.min(0.95, Math.max(0.2, config.sensitivity));
     const cooldown = Math.max(600, config.cooldownMs);
 
-    // 1) FINGER SNAP DETECTOR (sudden transient peak + high crest factor + high-band energy + fast decay)
+    // 1) FINGER SNAP DETECTOR (strict percussive transient + high crest + high-band + fast decay)
     if (config.snapEnabled && now - this.lastSnapAt >= cooldown) {
       if (this.pendingSnap) {
         const elapsed = now - this.pendingSnap.at;
-        // Confirm rapid decay (energy dropped significantly within 140ms) so sustained speech is rejected
-        if (elapsed <= 140 && peak < this.pendingSnap.peak * 0.58) {
+        // Confirm rapid decay within 110ms so speech, taps, and slight room noise are rejected
+        if (elapsed <= 110 && peak < this.pendingSnap.peak * 0.45) {
           const conf = this.pendingSnap.confidence;
           this.pendingSnap = null;
           this.lastSnapAt = now;
           return { kind: "snap", confidence: conf };
         }
-        if (elapsed > 140) {
+        if (elapsed > 110) {
           this.pendingSnap = null;
         }
       }
 
-      const minPeak = 0.24 - sens * 0.16; // 0.208 at 0.2 sens -> 0.088 at 0.95 sens
-      const minSpike = 5.2 - sens * 2.4; // SNR over noise floor
+      const minPeak = 0.38 - sens * 0.18; // 0.272 at 0.6 sens -> rejects slight sounds
+      const minSpike = 8.5 - sens * 3.0; // 6.7x above adaptive noise floor at 0.6 sens
       const crest = peak / Math.max(0.002, rms);
       const spike = peak / Math.max(0.004, this.noiseFloor);
 
-      if (peak >= minPeak && spike >= minSpike && crest >= 2.7 && highBandRatio >= 0.36) {
+      if (peak >= minPeak && spike >= minSpike && crest >= 3.6 && highBandRatio >= 0.52) {
         const conf = Math.min(
           1,
-          0.35 * Math.min(1, crest / 6) +
-            0.35 * Math.min(1, highBandRatio / 0.75) +
-            0.3 * Math.min(1, spike / 12),
+          0.35 * Math.min(1, crest / 7) +
+            0.35 * Math.min(1, highBandRatio / 0.8) +
+            0.3 * Math.min(1, spike / 14),
         );
-        if (conf >= 0.52 - (sens - 0.5) * 0.2) {
+        if (conf >= 0.68 - (sens - 0.5) * 0.18) {
           this.pendingSnap = { confidence: conf, peak, at: now };
         }
       }
@@ -174,17 +174,17 @@ export class SoundTriggerEngine {
 
     // 2) MOUTH WHISTLE DETECTOR (stable narrow-band tonal frequency in 900-3600 Hz)
     if (config.whistleEnabled && now - this.lastWhistleAt >= cooldown) {
-      const minRms = 0.028 - sens * 0.018;
-      const minTonalRatio = 0.56 - sens * 0.18; // e.g. 0.45 at 0.6 sensitivity
+      const minRms = 0.045 - sens * 0.02;
+      const minTonalRatio = 0.64 - sens * 0.16; // e.g. 0.544 at 0.6 sensitivity
       if (rms >= minRms && whistleTonalRatio >= minTonalRatio) {
         this.whistleFrames.push({ hz: whistlePeakHz, tonalRatio: whistleTonalRatio, rms });
-        if (this.whistleFrames.length > 6) this.whistleFrames.shift();
+        if (this.whistleFrames.length > 7) this.whistleFrames.shift();
 
-        if (this.whistleFrames.length >= 4) {
+        if (this.whistleFrames.length >= 5) {
           const avgHz =
             this.whistleFrames.reduce((acc, f) => acc + f.hz, 0) / this.whistleFrames.length;
           const consistent = this.whistleFrames.every(
-            (f) => Math.abs(f.hz - avgHz) <= avgHz * 0.12,
+            (f) => Math.abs(f.hz - avgHz) <= avgHz * 0.1,
           );
           if (consistent) {
             const avgTonal =

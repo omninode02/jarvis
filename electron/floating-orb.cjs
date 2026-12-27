@@ -2,10 +2,11 @@ const { BrowserWindow, Menu, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ORB_WIN_SIZE = 88;
+const ORB_WIN_SIZE = 108;
 
 let orbWin = null;
 let displayListenersAttached = false;
+let latestOrbState = { aiState: "idle", snapEnabled: false };
 
 function configPath(app) {
   return path.join(app.getPath("userData"), "floating-orb-config.json");
@@ -106,6 +107,7 @@ function createFloatingOrb(app, onStateChange) {
   orbWin.once("ready-to-show", () => {
     if (orbWin && !orbWin.isDestroyed()) {
       orbWin.showInactive();
+      orbWin.webContents.send("orb-state", latestOrbState);
     }
   });
 
@@ -181,6 +183,13 @@ function showOrbContextMenu(app, actions) {
   menu.popup({ window: orbWin });
 }
 
+function updateFloatingOrbState(patch) {
+  latestOrbState = { ...latestOrbState, ...patch };
+  if (orbWin && !orbWin.isDestroyed()) {
+    orbWin.webContents.send("orb-state", latestOrbState);
+  }
+}
+
 module.exports = {
   isOrbEnabled,
   createFloatingOrb,
@@ -189,4 +198,5 @@ module.exports = {
   moveFloatingOrbBy,
   persistFloatingOrbPosition,
   showOrbContextMenu,
+  updateFloatingOrbState,
 };

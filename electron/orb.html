@@ -16,12 +16,21 @@
         -webkit-user-select: none;
         display: grid;
         place-items: center;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+
+      .stage {
+        position: relative;
+        width: 104px;
+        height: 104px;
+        display: grid;
+        place-items: center;
       }
 
       .orb-wrap {
         position: relative;
-        width: 64px;
-        height: 64px;
+        width: 60px;
+        height: 60px;
         border-radius: 9999px;
         cursor: grab;
         display: grid;
@@ -29,14 +38,14 @@
         transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
 
-      .orb-wrap:hover {
-        transform: scale(1.09);
+      .stage:hover .orb-wrap {
+        transform: scale(1.06);
       }
 
       .orb-wrap:active,
       .orb-wrap.dragging {
         cursor: grabbing;
-        transform: scale(0.97);
+        transform: scale(0.96);
       }
 
       .orb-halo {
@@ -69,8 +78,8 @@
 
       .orb-core {
         position: relative;
-        width: 50px;
-        height: 50px;
+        width: 46px;
+        height: 46px;
         border-radius: 9999px;
         background: radial-gradient(
           circle at 34% 30%,
@@ -86,12 +95,13 @@
         display: grid;
         place-items: center;
         pointer-events: none;
+        transition: filter 0.2s ease;
       }
 
       .orb-core::after {
         content: "";
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
         border-radius: 9999px;
         background: radial-gradient(
           circle,
@@ -103,53 +113,141 @@
         animation: core-breathe 2.6s ease-in-out infinite;
       }
 
+      .stage[data-ai="listening"] .orb-ring {
+        border-top-color: #67e8f9;
+        animation-duration: 2.4s;
+        box-shadow: 0 0 22px rgba(34, 211, 238, 0.85), inset 0 0 14px rgba(34, 211, 238, 0.5);
+      }
+      .stage[data-ai="thinking"] .orb-ring {
+        border-top-color: #c4b5fd;
+        border-color: rgba(167, 139, 250, 0.65);
+        animation-duration: 1.5s;
+      }
+      .stage[data-ai="speaking"] .orb-core {
+        filter: brightness(1.2);
+      }
+
+      .snap-dot {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 9px;
+        height: 9px;
+        border-radius: 9999px;
+        background: #334155;
+        border: 1.5px solid #020617;
+        pointer-events: none;
+        transition: background 0.2s ease, box-shadow 0.2s ease;
+      }
+      .stage[data-snap="on"] .snap-dot {
+        background: #22d3ee;
+        box-shadow: 0 0 8px #22d3ee;
+      }
+
+      .actions {
+        position: absolute;
+        bottom: 2px;
+        display: flex;
+        gap: 6px;
+        opacity: 0;
+        transform: translateY(4px);
+        pointer-events: none;
+        transition: opacity 0.16s ease, transform 0.16s ease;
+      }
+
+      .stage:hover .actions {
+        opacity: 1;
+        transform: translateY(0);
+        pointer-events: auto;
+      }
+
+      .act-btn {
+        width: 24px;
+        height: 24px;
+        border-radius: 9999px;
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        background: rgba(2, 6, 23, 0.92);
+        color: #bae6fd;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        padding: 0;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+        transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+
+      .act-btn:hover {
+        transform: scale(1.12);
+        border-color: #38bdf8;
+        background: rgba(14, 165, 233, 0.28);
+      }
+
+      .act-btn.active {
+        border-color: #22d3ee;
+        color: #22d3ee;
+        box-shadow: 0 0 10px rgba(34, 211, 238, 0.45);
+      }
+
       @keyframes orb-pulse {
-        0%,
-        100% {
-          transform: scale(0.95);
-          opacity: 0.72;
-        }
-        50% {
-          transform: scale(1.08);
-          opacity: 1;
-        }
+        0%, 100% { transform: scale(0.95); opacity: 0.72; }
+        50% { transform: scale(1.08); opacity: 1; }
       }
-
       @keyframes orb-spin {
-        from {
-          transform: rotate(0deg);
-        }
-        to {
-          transform: rotate(360deg);
-        }
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
       }
-
       @keyframes core-breathe {
-        0%,
-        100% {
-          transform: scale(0.9);
-          opacity: 0.85;
-        }
-        50% {
-          transform: scale(1.12);
-          opacity: 1;
-        }
+        0%, 100% { transform: scale(0.9); opacity: 0.85; }
+        50% { transform: scale(1.12); opacity: 1; }
       }
     </style>
   </head>
   <body>
-    <div id="orb" class="orb-wrap" title="Click to open J.A.R.V.I.S. · Drag to move · Right-click for menu">
-      <div class="orb-halo"></div>
-      <div class="orb-ring"></div>
-      <div class="orb-core"></div>
+    <div id="stage" class="stage" data-ai="idle" data-snap="off">
+      <div
+        id="orb"
+        class="orb-wrap"
+        title="Click: Open J.A.R.V.I.S. · Double-click: Voice · Drag: Move · Right-click: Menu"
+      >
+        <div class="orb-halo"></div>
+        <div class="orb-ring"></div>
+        <div class="orb-core"></div>
+        <span class="snap-dot" title="Snap trigger status"></span>
+      </div>
+
+      <div class="actions">
+        <button id="btn-voice" class="act-btn" title="Start Voice Interaction" aria-label="Voice">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" x2="12" y1="19" y2="22"/>
+          </svg>
+        </button>
+        <button id="btn-snap" class="act-btn" title="Toggle Snap-to-Open" aria-label="Snap">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+        </button>
+        <button id="btn-hide" class="act-btn" title="Hide Floating Orb" aria-label="Hide">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
     </div>
 
     <script>
+      const stage = document.getElementById("stage");
       const orb = document.getElementById("orb");
+      const btnVoice = document.getElementById("btn-voice");
+      const btnSnap = document.getElementById("btn-snap");
+      const btnHide = document.getElementById("btn-hide");
+
       let dragging = false;
       let moved = false;
       let lastX = 0;
       let lastY = 0;
+      let clickTimer = null;
 
       orb.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
@@ -180,7 +278,16 @@
         if (moved) {
           window.jarvisOrb?.dragEnd();
         } else if (e.type === "pointerup") {
-          window.jarvisOrb?.openMain();
+          if (clickTimer) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+            window.jarvisOrb?.startVoice();
+          } else {
+            clickTimer = setTimeout(() => {
+              clickTimer = null;
+              window.jarvisOrb?.openMain();
+            }, 210);
+          }
         }
       };
 
@@ -190,6 +297,27 @@
       orb.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         window.jarvisOrb?.openContextMenu();
+      });
+
+      btnVoice.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.jarvisOrb?.startVoice();
+      });
+      btnSnap.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.jarvisOrb?.toggleSnap();
+      });
+      btnHide.addEventListener("click", (e) => {
+        e.stopPropagation();
+        window.jarvisOrb?.hideOrb();
+      });
+
+      window.jarvisOrb?.onState((state) => {
+        if (!state) return;
+        if (state.aiState) stage.dataset.ai = String(state.aiState);
+        const snapOn = Boolean(state.snapEnabled);
+        stage.dataset.snap = snapOn ? "on" : "off";
+        btnSnap.classList.toggle("active", snapOn);
       });
     </script>
   </body>

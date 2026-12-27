@@ -104,6 +104,7 @@ type DesktopBridge = {
   focusMain?: () => void;
   setFloatingOrb?: (on: boolean) => void;
   getFloatingOrb?: () => Promise<boolean>;
+  updateOrbState?: (patch: { aiState?: string; snapEnabled?: boolean }) => void;
   setAutoLaunch?: (on: boolean) => void;
   runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
   ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
@@ -129,6 +130,7 @@ type DesktopBridge = {
   confirmBrowserAction?: (payload: { taskId: string; approved: boolean }) => Promise<{ ok: boolean }>;
   onBrowserAutomationEvent?: (cb: (event: BrowserAutomationProgress) => void) => () => void;
   onFloatingOrbChange?: (cb: (on: boolean) => void) => () => void;
+  onToggleSnapTrigger?: (cb: () => void) => () => void;
   onOpenSettings?: (cb: () => void) => () => void;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
@@ -1580,6 +1582,11 @@ function Index() {
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
     const unsubOrb = bridge.onFloatingOrbChange?.((on) => setNow("floatingOrb", Boolean(on)));
+    const unsubSnap = bridge.onToggleSnapTrigger?.(() => {
+      const next = !settings.soundTriggerSnap;
+      setNow("soundTriggerSnap", next);
+      toast.info(next ? "Snap-to-Open enabled" : "Snap-to-Open disabled");
+    });
     const unsubSettings = bridge.onOpenSettings?.(() => {
       setSettingsTab("edit");
       setSettingsOpen(true);
@@ -1589,10 +1596,18 @@ function Index() {
       unsubVoice?.();
       unsubAuto?.();
       unsubOrb?.();
+      unsubSnap?.();
       unsubSettings?.();
       unsubBrowser?.();
     };
-  }, [settings.floatingOrb, settings.launchOnBoot, setNow]);
+  }, [settings.floatingOrb, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
+
+  useEffect(() => {
+    getDesktopBridge()?.updateOrbState?.({
+      aiState: orbState,
+      snapEnabled: settings.soundTriggerSnap,
+    });
+  }, [orbState, settings.soundTriggerSnap]);
 
   // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {

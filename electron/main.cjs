@@ -32,6 +32,7 @@ const {
   moveFloatingOrbBy,
   persistFloatingOrbPosition,
   showOrbContextMenu,
+  updateFloatingOrbState,
 } = require("./floating-orb.cjs");
 const {
   checkOllamaStatus,
@@ -548,8 +549,16 @@ ipcMain.on("hide-to-tray", () => {
 });
 ipcMain.on("quit-app", () => exitJarvisApp());
 ipcMain.on("orb-open-main", () => openJarvisWindow());
+ipcMain.on("orb-start-voice", () => triggerGlobalVoice());
+ipcMain.on("orb-toggle-snap", () => {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("toggle-snap-trigger");
+  }
+});
+ipcMain.on("orb-hide", () => setFloatingOrbEnabled(app, false, broadcastFloatingOrb));
 ipcMain.on("orb-move-by", (_e, dx, dy) => moveFloatingOrbBy(dx, dy));
 ipcMain.on("orb-drag-end", () => persistFloatingOrbPosition(app));
+ipcMain.on("update-orb-state", (_e, patch) => updateFloatingOrbState(patch || {}));
 ipcMain.on("orb-context-menu", () =>
   showOrbContextMenu(app, {
     openMain: () => openJarvisWindow(),
