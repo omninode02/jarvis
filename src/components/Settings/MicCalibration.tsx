@@ -28,11 +28,21 @@ export function MicCalibration({
   const [holdMs, setHoldMs] = useState(0);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [testingKind, setTestingKind] = useState<SoundTriggerKind | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [captureReport, setCaptureReport] = useState<{
+    snapDetected: boolean;
+    whistleDetected: boolean;
+    whistleHz?: number | undefined;
+    maxPeak: number;
+  } | null>(null);
   const [testResult, setTestResult] = useState<{
     kind: SoundTriggerKind;
     ok: boolean;
     message: string;
   } | null>(null);
+
+  const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const captureWaveRef = useRef<number[]>([]);
 
   const stream = useRef<MediaStream | null>(null);
   const ctx = useRef<AudioContext | null>(null);
@@ -167,6 +177,102 @@ export function MicCalibration({
     }
   };
 
+  /** Records a 3-second in-memory sample, renders the waveform, and reports snap/whistle detections. */
+  const runThreeSecondCapture = async () => {
+    setError(null);
+    setCaptureReport(null);
+    setCapturing(true);
+    captureWaveRef.current = [];
+    let localStream: MediaStream | null = null;
+    let localCtx: AudioContext | null = null;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: true,
+        },
+      });
+      const Ctx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      localCtx = new Ctx();
+      const analyser = localCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.2;
+      localCtx.createMediaStreamSource(localStream).connect(analyser);
+
+      const timeBuf = new Float32Array(analyser.fftSize);
+      const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      const engine = new SoundTriggerEngine();
+      let snapDetected = false;
+      let whistleDetected = false;
+      let whistleHz: number | undefined;
+      let maxPeak = 0;
+
+      const drawWave = (samples: number[]) => {
+        const canvas = waveCanvasRef.current;
+        const g = canvas?.getContext("2d");
+        if (!canvas || !g) return;
+        const w = canvas.width;
+        const h = canvas.height;
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = "rgba(34, 211, 238, 0.85)";
+        const barW = Math.max(2, w / Math.max(1, samples.length));
+        for (let i = 0; i < samples.length; i++) {
+          const amp = Math.min(1, samples[i] ?? 0);
+          const barH = Math.max(2, amp * (h - 6));
+          g.fillRect(i * barW, (h - barH) / 2, Math.max(1.5, barW - 1), barH);
+        }
+      };
+
+      await new Promise<void>((resolve) => {
+        const startedAt = Date.now();
+        intervalId = setInterval(() => {
+          if (!localCtx) return;
+          analyser.getFloatTimeDomainData(timeBuf);
+          analyser.getByteFrequencyData(freqBuf);
+
+          let peak = 0;
+          for (let i = 0; i < timeBuf.length; i++) {
+            const a = Math.abs(timeBuf[i] ?? 0);
+            if (a > peak) peak = a;
+          }
+          if (peak > maxPeak) maxPeak = peak;
+          captureWaveRef.current.push(Math.min(1, peak * 2.2));
+          drawWave(captureWaveRef.current);
+
+          const hit = engine.evaluateFrame(timeBuf, freqBuf, localCtx.sampleRate, analyser.fftSize, {
+            snapEnabled: true,
+            whistleEnabled: true,
+            sensitivity: sensRef.current,
+            cooldownMs: 650,
+          });
+          if (hit?.kind === "snap") snapDetected = true;
+          if (hit?.kind === "whistle") {
+            whistleDetected = true;
+            if (hit.frequencyHz) whistleHz = hit.frequencyHz;
+          }
+          if (Date.now() - startedAt >= 3000) {
+            resolve();
+          }
+        }, 45);
+      });
+
+      setCaptureReport({ snapDetected, whistleDetected, whistleHz, maxPeak });
+    } catch {
+      setError("Could not capture 3-second mic test. Check microphone permission.");
+    } finally {
+      if (intervalId) clearInterval(intervalId);
+      localStream?.getTracks().forEach((t) => t.stop());
+      void localCtx?.close().catch(() => {});
+      setCapturing(false);
+    }
+  };
+
   const beginHold = () => {
     if (!active) return;
     holdingRef.current = true;
@@ -275,6 +381,57 @@ export function MicCalibration({
           </p>
         </label>
       )}
+
+      <div className="space-y-3 rounded-xl border border-border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm">3-Second Waveform &amp; Trigger Scan</p>
+            <p className="text-[0.65rem] text-muted-foreground">
+              Records 3 seconds in memory, draws the waveform, and checks for a snap-like spike or
+              whistle-like tone.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={capturing}
+            onClick={() => void runThreeSecondCapture()}
+            className="shrink-0 rounded-lg border border-cyan-400/50 bg-cyan-400/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400/20 disabled:opacity-50"
+          >
+            {capturing ? "Recording (3s)..." : "Record 3s Test"}
+          </button>
+        </div>
+        <canvas
+          ref={waveCanvasRef}
+          width={420}
+          height={56}
+          className="h-14 w-full rounded-lg border border-white/10 bg-black/40"
+        />
+        {captureReport && (
+          <div className="flex flex-wrap gap-2 text-[0.7rem]">
+            <span
+              className={`rounded-md border px-2 py-1 ${
+                captureReport.snapDetected
+                  ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-200"
+                  : "border-white/10 bg-white/[0.03] text-muted-foreground"
+              }`}
+            >
+              Snap-like spike: {captureReport.snapDetected ? "Detected" : "Not detected"}
+            </span>
+            <span
+              className={`rounded-md border px-2 py-1 ${
+                captureReport.whistleDetected
+                  ? "border-cyan-400/50 bg-cyan-400/10 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-muted-foreground"
+              }`}
+            >
+              Whistle-like tone:{" "}
+              {captureReport.whistleDetected
+                ? `Detected (${captureReport.whistleHz ?? ""} Hz)`
+                : "Not detected"}
+            </span>
+          </div>
+        )}
+      </div>
 
       <div className="space-y-3 rounded-xl border border-border p-3">
         <div>

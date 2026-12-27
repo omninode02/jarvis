@@ -636,13 +636,13 @@ export function SettingsPanel({
 
                   <div className="flex items-center justify-between rounded-xl border border-border p-3">
                     <div>
-                      <p className="text-sm">Enable Finger Snap Detection</p>
+                      <p className="text-sm">Enable Snap Trigger</p>
                       <p className="text-[0.65rem] text-muted-foreground">
                         Detects sharp finger-snap transients locally (zero STT/cloud).
                       </p>
                     </div>
                     <Switch
-                      aria-label="Enable finger snap detection"
+                      aria-label="Enable Snap Trigger"
                       checked={settings.soundTriggerSnap}
                       onCheckedChange={(v) => update("soundTriggerSnap", v)}
                     />
@@ -650,13 +650,13 @@ export function SettingsPanel({
 
                   <div className="flex items-center justify-between rounded-xl border border-border p-3">
                     <div>
-                      <p className="text-sm">Enable Mouth Whistle Detection</p>
+                      <p className="text-sm">Enable Whistle Trigger</p>
                       <p className="text-[0.65rem] text-muted-foreground">
                         Detects sustained tonal mouth whistles (900–3600 Hz) locally.
                       </p>
                     </div>
                     <Switch
-                      aria-label="Enable mouth whistle detection"
+                      aria-label="Enable Whistle Trigger"
                       checked={settings.soundTriggerWhistle}
                       onCheckedChange={(v) => update("soundTriggerWhistle", v)}
                     />
@@ -677,7 +677,7 @@ export function SettingsPanel({
                 </div>
 
                 <div className="space-y-3 border-t border-border pt-4">
-                  <p className="label-hud text-muted-foreground">Input · microphone &amp; calibration</p>
+                  <p className="label-hud text-muted-foreground">Mic &amp; Triggers Test</p>
                   <MicCalibration
                     sensitivity={settings.soundTriggerSensitivity}
                     onSensitivityChange={(v) => update("soundTriggerSensitivity", v)}
