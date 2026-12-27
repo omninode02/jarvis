@@ -561,7 +561,25 @@ function createWindow() {
     void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
 
-  win.loadURL(APP_URL);
+  win.webContents.on("render-process-gone", (_e, details) => {
+    if (details.reason !== "clean-exit" && !win.isDestroyed()) {
+      void session.defaultSession.clearCache().catch(() => {});
+      void win.loadURL(APP_URL, {
+        extraHeaders: "pragma: no-cache\nCache-Control: no-cache, no-store, must-revalidate",
+      });
+    }
+  });
+
+  void session.defaultSession
+    .clearCache()
+    .catch(() => {})
+    .finally(() => {
+      if (!win.isDestroyed()) {
+        void win.loadURL(APP_URL, {
+          extraHeaders: "pragma: no-cache\nCache-Control: no-cache, no-store, must-revalidate",
+        });
+      }
+    });
 }
 
 ipcMain.on("focus-main", () => {
