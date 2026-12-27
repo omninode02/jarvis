@@ -106,6 +106,8 @@ def main(args: argparse.Namespace) -> int:
                 beam_size=1,
                 best_of=1,
                 vad_filter=False,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.65,
                 without_timestamps=True,
                 language=language,
             )

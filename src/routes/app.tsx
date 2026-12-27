@@ -270,7 +270,11 @@ function Index() {
     apiKeys: settings.apiKeys,
     onError: (m) => toast.error(m),
     onInterim: (t) => {
-      interimRef.current = t;
+      const isUiStatus =
+        t === "Listening…" ||
+        t === "Transcribing…" ||
+        t.startsWith("Didn't catch that");
+      interimRef.current = isUiStatus ? "" : t;
       setInput(t);
     },
   });
@@ -1314,7 +1318,7 @@ function Index() {
 
     void voice.startListening((text) => finish(text));
     // Safety net: if no final result arrives, use the interim transcript.
-    timer = setTimeout(() => finish(interimRef.current), 8000);
+    timer = setTimeout(() => finish(interimRef.current), 15000);
   }, [voice]);
 
   // Keeps the mic re-arming after each reply while conversation mode is live,

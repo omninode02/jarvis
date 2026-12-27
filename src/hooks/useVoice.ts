@@ -197,6 +197,7 @@ export function useVoice({
       analyser.fftSize = 1024;
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
+      let ambientFloor = 0.004;
       const tick = () => {
         analyser.getByteTimeDomainData(data);
         let sum = 0;
@@ -209,19 +210,23 @@ export function useVoice({
 
         const rec = mediaRecorderRef.current;
         if (rec && rec.state === "recording") {
-          if (rms > 0.003) {
+          const speechThreshold = Math.max(0.008, ambientFloor * 2.4);
+          if (rms > speechThreshold) {
             heardSpeechRef.current = true;
             if (silenceTimerRef.current) {
               clearTimeout(silenceTimerRef.current);
               silenceTimerRef.current = null;
             }
-          } else if (heardSpeechRef.current && !silenceTimerRef.current) {
-            silenceTimerRef.current = setTimeout(() => {
-              silenceTimerRef.current = null;
-              if (mediaRecorderRef.current?.state === "recording") {
-                mediaRecorderRef.current.stop();
-              }
-            }, 550);
+          } else {
+            ambientFloor = Math.min(0.025, Math.max(0.003, ambientFloor * 0.96 + rms * 0.04));
+            if (heardSpeechRef.current && !silenceTimerRef.current) {
+              silenceTimerRef.current = setTimeout(() => {
+                silenceTimerRef.current = null;
+                if (mediaRecorderRef.current?.state === "recording") {
+                  mediaRecorderRef.current.stop();
+                }
+              }, 600);
+            }
           }
         }
 
@@ -546,7 +551,7 @@ export function useVoice({
       releaseMic("dictation");
 
       const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size < 400) {
+      if (blob.size < 400 || !heardSpeechRef.current) {
         cbRef.current.onInterim?.("");
         return;
       }
@@ -623,7 +628,7 @@ export function useVoice({
     };
 
     cbRef.current.onInterim?.("Listening…");
-    recorder.start(250);
+    recorder.start();
     if (maxRecordTimerRef.current) clearTimeout(maxRecordTimerRef.current);
     maxRecordTimerRef.current = setTimeout(() => {
       maxRecordTimerRef.current = null;
