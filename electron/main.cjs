@@ -18,6 +18,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { executeLocalAction, listLocalControlCapabilities } = require("./local-control.cjs");
 const {
+  runBrowserPlan,
+  cancelBrowserTask,
+  resolveBrowserConfirmation,
+  getBrowserStatus,
+  closeBrowserSession,
+} = require("./browser-automation.cjs");
+const {
   checkOllamaStatus,
   startOllamaService,
   pullOllamaModel,
@@ -533,6 +540,18 @@ ipcMain.handle("ollama-chat-start", (event, payload) =>
 );
 ipcMain.on("ollama-chat-abort", (_e, requestId) => abortOllamaChat(requestId));
 ipcMain.handle("transcribe-local", (_e, payload) => transcribeLocal(payload));
+ipcMain.handle("browser-run-plan", (event, payload) =>
+  runBrowserPlan(app, payload, (evt) => {
+    if (!event.sender.isDestroyed()) {
+      event.sender.send("browser-automation-event", evt);
+    }
+  }),
+);
+ipcMain.handle("browser-cancel", () => cancelBrowserTask());
+ipcMain.handle("browser-confirm", (_e, payload) =>
+  resolveBrowserConfirmation(String(payload?.taskId || ""), Boolean(payload?.approved)),
+);
+ipcMain.handle("browser-status", () => getBrowserStatus());
 
 app.whenReady().then(() => {
   createWindow();
@@ -548,11 +567,13 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  closeBrowserSession();
   stopWhisperWorker();
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  closeBrowserSession();
   stopWhisperWorker();
 });
 

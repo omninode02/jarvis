@@ -7,6 +7,7 @@ import { LiveMode } from "@/components/Live/LiveMode";
 import { LeftSidebar, type LeftQuickAction } from "@/components/Sidebar/LeftSidebar";
 import { type AiStats } from "@/components/Stats/StatsSidebar";
 import { SideDrawer } from "@/components/Hud/SideDrawer";
+import { BrowserAutomationCard } from "@/components/Hud/BrowserAutomationCard";
 import { ProactiveBar } from "@/components/Proactive/ProactiveBar";
 import { FocusTimerPill } from "@/components/Proactive/FocusTimerPill";
 import { Orb } from "@/components/Orb/Orb";
@@ -40,6 +41,15 @@ import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
 import { analyzeUtterance } from "@/lib/nlu";
+import {
+  isBrowserAutomationRequest,
+  buildDeterministicBrowserPlan,
+  parseStructuredBrowserPlan,
+  BROWSER_PLANNER_SYSTEM_PROMPT,
+  type BrowserAutomationProgress,
+  type BrowserAutomationResult,
+  type BrowserPlan,
+} from "@/services/browser-planner";
 import {
   parseCommand,
   parseLocalControlCommand,
@@ -106,6 +116,14 @@ type DesktopBridge = {
     temperature?: number;
   }) => Promise<{ ok: boolean; error?: string }>;
   ollamaChatAbort?: (requestId: string) => void;
+  runBrowserPlan?: (payload: {
+    taskId: string;
+    label: string;
+    steps: BrowserPlan["steps"];
+  }) => Promise<BrowserAutomationResult>;
+  cancelBrowserTask?: () => Promise<{ ok: boolean }>;
+  confirmBrowserAction?: (payload: { taskId: string; approved: boolean }) => Promise<{ ok: boolean }>;
+  onBrowserAutomationEvent?: (cb: (event: BrowserAutomationProgress) => void) => () => void;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
@@ -307,6 +325,7 @@ function Index() {
   const [chatMinimized, setChatMinimized] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [browserTask, setBrowserTask] = useState<BrowserAutomationProgress | null>(null);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
   const lastSiteKeyRef = useRef<string | null>(null);
   const [greeting, setGreeting] = useState("Good Day");
@@ -743,6 +762,133 @@ function Index() {
             setBusy(false);
           }
           return;
+        }
+      }
+
+      if (!image && isBrowserAutomationRequest(cleaned || text)) {
+        const bridge = getDesktopBridge();
+        if (bridge?.runBrowserPlan) {
+          setBusy(true);
+          const startedAuto = performance.now();
+          try {
+            let plan = buildDeterministicBrowserPlan(cleaned || text);
+
+            // Use local Ollama as structured planner when a custom multi-step browser command isn't matched deterministically.
+            if (!plan && bridge.ollamaChatStart && settings.aiMode === "local") {
+              const planReqId = crypto.randomUUID();
+              let planJson = "";
+              await new Promise<void>((resolve) => {
+                let unsub: (() => void) | undefined;
+                const done = () => {
+                  unsub?.();
+                  resolve();
+                };
+                unsub = bridge.onOllamaChatEvent?.((evt) => {
+                  if (evt.requestId !== planReqId) return;
+                  if (evt.type === "delta" && evt.delta) planJson += evt.delta;
+                  if (evt.type === "done" || evt.type === "error") done();
+                });
+                void bridge
+                  .ollamaChatStart!({
+                    requestId: planReqId,
+                    baseUrl: settings.ollamaUrl.trim() || "http://localhost:11434",
+                    model: settings.ollamaModel.trim() || "llama3.2:1b",
+                    system: BROWSER_PLANNER_SYSTEM_PROMPT,
+                    messages: [{ role: "user", content: cleaned || text }],
+                    temperature: 0.1,
+                  })
+                  .then((r) => {
+                    if (r && !r.ok) done();
+                  })
+                  .catch(done);
+              });
+              plan = parseStructuredBrowserPlan(planJson, cleaned || text);
+            }
+
+            if (plan) {
+              const taskId = crypto.randomUUID();
+              const res = await bridge.runBrowserPlan({
+                taskId,
+                label: plan.label,
+                steps: plan.steps,
+              });
+
+              if (!res.ok) {
+                const msg = res.cancelled
+                  ? "Browser automation cancelled."
+                  : `Browser automation failed: ${res.error || "unknown error"}`;
+                push("assistant", msg);
+                say(msg);
+                if (res.cancelled) toast.info("Browser task cancelled.");
+                else toast.error(res.error || "Browser automation failed.");
+                return;
+              }
+
+              const items = (res.resultItems ?? []).slice(0, 6);
+              const headings = (res.headings ?? []).slice(0, 5);
+              let summary = "";
+
+              // Summarize extracted page content with local Ollama when requested
+              if (plan.needsSummary && bridge.ollamaChatStart && settings.aiMode === "local" && (res.text || items.length > 0)) {
+                const sumReqId = crypto.randomUUID();
+                const snippet = items.length
+                  ? `Top items:\n${items.map((x, idx) => `${idx + 1}. ${x}`).join("\n")}\n\nPage excerpt: ${(res.text || "").slice(0, 1400)}`
+                  : (res.text || "").slice(0, 1800);
+                await new Promise<void>((resolve) => {
+                  let unsub: (() => void) | undefined;
+                  const done = () => {
+                    unsub?.();
+                    resolve();
+                  };
+                  unsub = bridge.onOllamaChatEvent?.((evt) => {
+                    if (evt.requestId !== sumReqId) return;
+                    if (evt.type === "delta" && evt.delta) summary += evt.delta;
+                    if (evt.type === "done" || evt.type === "error") done();
+                  });
+                  void bridge
+                    .ollamaChatStart!({
+                      requestId: sumReqId,
+                      baseUrl: settings.ollamaUrl.trim() || "http://localhost:11434",
+                      model: settings.ollamaModel.trim() || "llama3.2:1b",
+                      system: `Summarize the browser findings for "${text}" concisely in 2-4 bullet points or short sentences. Be factual and grounded only in the provided page content.`,
+                      messages: [{ role: "user", content: snippet }],
+                      temperature: 0.3,
+                    })
+                    .then((r) => {
+                      if (r && !r.ok) done();
+                    })
+                    .catch(done);
+                });
+              }
+
+              const fallbackList = items.length
+                ? items.map((x, idx) => `${idx + 1}. ${x}`).join("\n")
+                : headings.length
+                  ? headings.map((h) => `• ${h}`).join("\n")
+                  : (res.text || "").slice(0, 450);
+
+              const finalReply = summary.trim()
+                ? `**${res.title || plan.label}**\n\n${summary.trim()}`
+                : `**${res.title || plan.label}**\n\n${fallbackList || "Task completed."}`;
+
+              push("assistant", finalReply);
+              say(
+                summary.trim()
+                  ? summary.trim().slice(0, 260)
+                  : `Completed ${plan.label}.`,
+              );
+              toast.success(`Browser task completed: ${plan.label}`);
+              setStats((s) => ({
+                ...s,
+                responseMs: Math.round(performance.now() - startedAuto),
+                confidence: 99,
+                search: "Browser CDP",
+              }));
+              return;
+            }
+          } finally {
+            setBusy(false);
+          }
         }
       }
 
@@ -1405,9 +1551,11 @@ function Index() {
     bridge.setAutoLaunch?.(settings.launchOnBoot);
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
+    const unsubBrowser = bridge.onBrowserAutomationEvent?.((evt) => setBrowserTask(evt));
     return () => {
       unsubVoice?.();
       unsubAuto?.();
+      unsubBrowser?.();
     };
   }, [settings.launchOnBoot, setNow]);
 
@@ -1714,7 +1862,20 @@ function Index() {
                 </span>
               )}
             </p>
-            <div className="mt-1 flex w-full max-w-lg flex-col items-center">
+            <div className="mt-1 flex w-full max-w-lg flex-col items-center gap-2">
+              {browserTask && (
+                <BrowserAutomationCard
+                  task={browserTask}
+                  onCancel={() => void getDesktopBridge()?.cancelBrowserTask?.()}
+                  onConfirm={(approved) =>
+                    void getDesktopBridge()?.confirmBrowserAction?.({
+                      taskId: browserTask.id,
+                      approved,
+                    })
+                  }
+                  onDismiss={() => setBrowserTask(null)}
+                />
+              )}
               <FocusTimerPill
                 timers={reminders.reminders.filter((r) => r.kind === "timer")}
                 onStartTimer={(name, ms) => {
