@@ -104,7 +104,12 @@ type DesktopBridge = {
   focusMain?: () => void;
   setFloatingOrb?: (on: boolean) => void;
   getFloatingOrb?: () => Promise<boolean>;
-  updateOrbState?: (patch: { aiState?: string; snapEnabled?: boolean }) => void;
+  updateOrbState?: (patch: {
+    aiState?: string;
+    snapEnabled?: boolean;
+    timerText?: string;
+    alertActive?: boolean;
+  }) => void;
   setAutoLaunch?: (on: boolean) => void;
   runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
   ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
@@ -131,6 +136,8 @@ type DesktopBridge = {
   onBrowserAutomationEvent?: (cb: (event: BrowserAutomationProgress) => void) => () => void;
   onFloatingOrbChange?: (cb: (on: boolean) => void) => () => void;
   onToggleSnapTrigger?: (cb: () => void) => () => void;
+  onOrbAnalyzeClipboard?: (cb: () => void) => () => void;
+  onOrbSubmitCommand?: (cb: (text: string) => void) => () => void;
   onOpenSettings?: (cb: () => void) => () => void;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
@@ -1553,6 +1560,7 @@ function Index() {
 
   const soundTriggers = useSoundTriggers({
     snapEnabled: settings.soundTriggerSnap && !booting,
+    snapMode: settings.soundTriggerSnapMode,
     whistleEnabled: settings.soundTriggerWhistle && !booting,
     sensitivity: settings.soundTriggerSensitivity,
     cooldownMs: settings.soundTriggerCooldownMs,
@@ -1585,7 +1593,13 @@ function Index() {
     const unsubSnap = bridge.onToggleSnapTrigger?.(() => {
       const next = !settings.soundTriggerSnap;
       setNow("soundTriggerSnap", next);
-      toast.info(next ? "Snap-to-Open enabled" : "Snap-to-Open disabled");
+      toast.info(next ? "Double-Snap-to-Open enabled" : "Snap-to-Open disabled");
+    });
+    const unsubClip = bridge.onOrbAnalyzeClipboard?.(() => {
+      void analyzeClipboard("explain");
+    });
+    const unsubOrbCmd = bridge.onOrbSubmitCommand?.((cmd) => {
+      if (cmd) void submitRef.current(cmd);
     });
     const unsubSettings = bridge.onOpenSettings?.(() => {
       setSettingsTab("edit");
@@ -1597,17 +1611,25 @@ function Index() {
       unsubAuto?.();
       unsubOrb?.();
       unsubSnap?.();
+      unsubClip?.();
+      unsubOrbCmd?.();
       unsubSettings?.();
       unsubBrowser?.();
     };
-  }, [settings.floatingOrb, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
+  }, [analyzeClipboard, settings.floatingOrb, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
 
   useEffect(() => {
+    const activeTimer = reminders.reminders
+      .filter((r) => r.kind === "timer" && r.dueAt > Date.now())
+      .sort((a, b) => a.dueAt - b.dueAt)[0];
+    const timerText = activeTimer ? formatDue(activeTimer.dueAt) : "";
     getDesktopBridge()?.updateOrbState?.({
       aiState: orbState,
       snapEnabled: settings.soundTriggerSnap,
+      timerText,
+      alertActive: firedAlerts.length > 0,
     });
-  }, [orbState, settings.soundTriggerSnap]);
+  }, [firedAlerts.length, orbState, reminders.reminders, settings.soundTriggerSnap]);
 
   // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {

@@ -55,6 +55,8 @@ export type AssistantSettings = {
   floatingOrb: boolean;
   /** Enable local audio-based Finger Snap activation. */
   soundTriggerSnap: boolean;
+  /** "double" (2 snaps within ~1s, prevents false triggers) or "single". */
+  soundTriggerSnapMode: "double" | "single";
   /** Enable local audio-based Mouth Whistle activation. */
   soundTriggerWhistle: boolean;
   /** Sensitivity (0.20 strict .. 0.95 sensitive) for snap & whistle detection. */
@@ -175,6 +177,7 @@ const DEFAULTS: AssistantSettings = {
   popoutOnExit: false,
   floatingOrb: true,
   soundTriggerSnap: false,
+  soundTriggerSnapMode: "double",
   soundTriggerWhistle: false,
   soundTriggerSensitivity: 0.6,
   soundTriggerCooldownMs: 1600,

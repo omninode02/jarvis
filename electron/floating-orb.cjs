@@ -3,10 +3,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ORB_WIN_SIZE = 108;
+const ORB_ASK_WIDTH = 340;
+const ORB_ASK_HEIGHT = 116;
 
 let orbWin = null;
 let displayListenersAttached = false;
-let latestOrbState = { aiState: "idle", snapEnabled: false };
+let quickAskExpanded = false;
+let latestOrbState = { aiState: "idle", snapEnabled: false, timerText: "", alertActive: false };
 
 function configPath(app) {
   return path.join(app.getPath("userData"), "floating-orb-config.json");
@@ -183,6 +186,29 @@ function showOrbContextMenu(app, actions) {
   menu.popup({ window: orbWin });
 }
 
+function setOrbQuickAskExpanded(app, open) {
+  if (!orbWin || orbWin.isDestroyed()) return;
+  const next = Boolean(open);
+  if (next === quickAskExpanded) return;
+  quickAskExpanded = next;
+  const [x, y] = orbWin.getPosition();
+  if (next) {
+    const wa = screen.getDisplayNearestPoint({ x, y }).workArea;
+    const width = ORB_ASK_WIDTH;
+    const height = ORB_ASK_HEIGHT;
+    const clampedX = Math.min(wa.x + wa.width - width - 8, Math.max(wa.x + 8, x - (width - ORB_WIN_SIZE)));
+    const clampedY = Math.min(wa.y + wa.height - height - 8, Math.max(wa.y + 8, y));
+    orbWin.setFocusable(true);
+    orbWin.setBounds({ x: clampedX, y: clampedY, width, height });
+    orbWin.focus();
+  } else {
+    const cfg = loadOrbConfig(app);
+    const pos = clampToWorkArea(cfg.x ?? x, cfg.y ?? y);
+    orbWin.setFocusable(false);
+    orbWin.setBounds({ x: pos.x, y: pos.y, width: ORB_WIN_SIZE, height: ORB_WIN_SIZE });
+  }
+}
+
 function updateFloatingOrbState(patch) {
   latestOrbState = { ...latestOrbState, ...patch };
   if (orbWin && !orbWin.isDestroyed()) {
@@ -198,5 +224,6 @@ module.exports = {
   moveFloatingOrbBy,
   persistFloatingOrbPosition,
   showOrbContextMenu,
+  setOrbQuickAskExpanded,
   updateFloatingOrbState,
 };

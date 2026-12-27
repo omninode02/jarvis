@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   onAutoLaunchChange: (cb) => listen("auto-launch-changed", cb),
   onFloatingOrbChange: (cb) => listen("floating-orb-changed", cb),
   onToggleSnapTrigger: (cb) => listen("toggle-snap-trigger", cb),
+  onOrbAnalyzeClipboard: (cb) => listen("orb-analyze-clipboard", cb),
+  onOrbSubmitCommand: (cb) => listen("orb-submit-command", cb),
   onOpenSettings: (cb) => listen("open-settings", cb),
   onHotkeyVoice: (cb) => listen("hotkey-voice", cb),
 });

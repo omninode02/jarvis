@@ -14,8 +14,12 @@ export type TriggerDetection = {
   frequencyHz?: number;
 };
 
+export type SnapMode = "double" | "single";
+
 export type SoundTriggerConfig = {
   snapEnabled: boolean;
+  /** "double" (recommended, ~0 false triggers) or "single". */
+  snapMode?: SnapMode;
   whistleEnabled: boolean;
   /** Sensitivity from 0.2 (strict) to 0.95 (sensitive). Default 0.6. */
   sensitivity: number;
@@ -23,16 +27,28 @@ export type SoundTriggerConfig = {
   cooldownMs: number;
 };
 
-export function computeTimeStats(timeData: Float32Array): { rms: number; peak: number } {
+export function computeTimeStats(timeData: Float32Array): {
+  rms: number;
+  peak: number;
+  zcr: number;
+} {
   let sumSq = 0;
   let peak = 0;
+  let crossings = 0;
+  let prev = timeData[0] ?? 0;
   for (let i = 0; i < timeData.length; i++) {
-    const v = Math.abs(timeData[i] ?? 0);
+    const sample = timeData[i] ?? 0;
+    const v = Math.abs(sample);
     if (v > peak) peak = v;
     sumSq += v * v;
+    if (i > 0 && ((prev >= 0 && sample < 0) || (prev < 0 && sample >= 0))) {
+      crossings++;
+    }
+    prev = sample;
   }
   const rms = Math.sqrt(sumSq / Math.max(1, timeData.length));
-  return { rms, peak };
+  const zcr = crossings / Math.max(1, timeData.length - 1);
+  return { rms, peak, zcr };
 }
 
 /**
@@ -103,6 +119,8 @@ export class SoundTriggerEngine {
 
   // Pending snap transient awaiting fast-decay confirmation in the next frame
   private pendingSnap: { confidence: number; peak: number; at: number } | null = null;
+  // First snap timestamp when running in "double" snap mode
+  private firstSnapAt = 0;
 
   // Sustained tonal history for mouth whistle verification
   private whistleFrames: Array<{ hz: number; tonalRatio: number; rms: number }> = [];
@@ -110,6 +128,7 @@ export class SoundTriggerEngine {
   reset() {
     this.noiseFloor = 0.008;
     this.pendingSnap = null;
+    this.firstSnapAt = 0;
     this.whistleFrames = [];
   }
 
@@ -121,7 +140,7 @@ export class SoundTriggerEngine {
     config: SoundTriggerConfig,
     now = Date.now(),
   ): TriggerDetection | null {
-    const { rms, peak } = computeTimeStats(timeData);
+    const { rms, peak, zcr } = computeTimeStats(timeData);
     const { highBandRatio, whistlePeakHz, whistleTonalRatio } = computeSpectralFeatures(
       freqData,
       sampleRate,
@@ -136,14 +155,33 @@ export class SoundTriggerEngine {
     const sens = Math.min(0.95, Math.max(0.2, config.sensitivity));
     const cooldown = Math.max(600, config.cooldownMs);
 
-    // 1) FINGER SNAP DETECTOR (strict percussive transient + high crest + high-band + fast decay)
+    // 1) FINGER SNAP DETECTOR (percussive transient + high ZCR + high crest + high-band + fast decay)
     if (config.snapEnabled && now - this.lastSnapAt >= cooldown) {
+      if (this.firstSnapAt && now - this.firstSnapAt > 950) {
+        this.firstSnapAt = 0;
+      }
+
       if (this.pendingSnap) {
         const elapsed = now - this.pendingSnap.at;
         // Confirm rapid decay within 110ms so speech, taps, and slight room noise are rejected
         if (elapsed <= 110 && peak < this.pendingSnap.peak * 0.45) {
           const conf = this.pendingSnap.confidence;
           this.pendingSnap = null;
+
+          if ((config.snapMode ?? "double") === "double") {
+            if (!this.firstSnapAt) {
+              this.firstSnapAt = now;
+              return null;
+            }
+            if (now - this.firstSnapAt >= 150 && now - this.firstSnapAt <= 950) {
+              this.firstSnapAt = 0;
+              this.lastSnapAt = now;
+              return { kind: "snap", confidence: conf };
+            }
+            this.firstSnapAt = now;
+            return null;
+          }
+
           this.lastSnapAt = now;
           return { kind: "snap", confidence: conf };
         }
@@ -157,7 +195,13 @@ export class SoundTriggerEngine {
       const crest = peak / Math.max(0.002, rms);
       const spike = peak / Math.max(0.004, this.noiseFloor);
 
-      if (peak >= minPeak && spike >= minSpike && crest >= 3.6 && highBandRatio >= 0.52) {
+      if (
+        peak >= minPeak &&
+        spike >= minSpike &&
+        crest >= 3.6 &&
+        highBandRatio >= 0.52 &&
+        zcr >= 0.12
+      ) {
         const conf = Math.min(
           1,
           0.35 * Math.min(1, crest / 7) +

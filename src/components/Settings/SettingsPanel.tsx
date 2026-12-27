@@ -648,6 +648,28 @@ export function SettingsPanel({
                     />
                   </div>
 
+                  {settings.soundTriggerSnap && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-white/[0.02] px-3 py-2.5">
+                      <div>
+                        <p className="text-xs font-medium">Snap Pattern</p>
+                        <p className="text-[0.62rem] text-muted-foreground">
+                          Double-snap (2 crisp snaps) eliminates false triggers from room noise.
+                        </p>
+                      </div>
+                      <select
+                        aria-label="Snap pattern mode"
+                        value={settings.soundTriggerSnapMode}
+                        onChange={(e) =>
+                          update("soundTriggerSnapMode", e.target.value as "double" | "single")
+                        }
+                        className="h-8 rounded-lg border border-input bg-white/[0.05] px-2 text-xs text-foreground outline-none"
+                      >
+                        <option value="double">Double Snap (Recommended)</option>
+                        <option value="single">Single Snap</option>
+                      </select>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between rounded-xl border border-border p-3">
                     <div>
                       <p className="text-sm">Enable Whistle Trigger</p>

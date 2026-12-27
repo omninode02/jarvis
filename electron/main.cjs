@@ -32,6 +32,7 @@ const {
   moveFloatingOrbBy,
   persistFloatingOrbPosition,
   showOrbContextMenu,
+  setOrbQuickAskExpanded,
   updateFloatingOrbState,
 } = require("./floating-orb.cjs");
 const {
@@ -555,6 +556,21 @@ ipcMain.on("orb-toggle-snap", () => {
     mainWin.webContents.send("toggle-snap-trigger");
   }
 });
+ipcMain.on("orb-analyze-clipboard", () => {
+  openJarvisWindow();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("orb-analyze-clipboard");
+  }
+});
+ipcMain.on("orb-submit-command", (_e, text) => {
+  const cmd = String(text || "").trim();
+  if (!cmd) return;
+  openJarvisWindow();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("orb-submit-command", cmd);
+  }
+});
+ipcMain.on("orb-quick-ask", (_e, open) => setOrbQuickAskExpanded(app, Boolean(open)));
 ipcMain.on("orb-hide", () => setFloatingOrbEnabled(app, false, broadcastFloatingOrb));
 ipcMain.on("orb-move-by", (_e, dx, dy) => moveFloatingOrbBy(dx, dy));
 ipcMain.on("orb-drag-end", () => persistFloatingOrbPosition(app));
