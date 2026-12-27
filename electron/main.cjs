@@ -91,10 +91,21 @@ function resolveWhisperSidecar() {
 
 function stopWhisperWorker() {
   if (whisperProcess) {
+    const pid = whisperProcess.pid;
     try {
       whisperProcess.stdin?.write("quit\n");
     } catch {
       /* ignore */
+    }
+    if (process.platform === "win32" && pid) {
+      try {
+        spawn("taskkill", ["/F", "/T", "/PID", String(pid)], {
+          windowsHide: true,
+          stdio: "ignore",
+        });
+      } catch {
+        /* ignore */
+      }
     }
     try {
       whisperProcess.kill();
