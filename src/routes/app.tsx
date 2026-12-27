@@ -39,12 +39,14 @@ import { useCloudSync } from "@/hooks/useCloudSync";
 import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
 import { playStartupChime } from "@/lib/startup-sound";
+import { analyzeUtterance } from "@/lib/nlu";
 import {
   parseCommand,
   parseLocalControlCommand,
   executeLocalControlCommand,
   parseLocalUtility,
   launch,
+  siteLabel,
   type LocalControlPayload,
   type LocalControlActionResult,
 } from "@/services/automation";
@@ -578,12 +580,11 @@ function Index() {
         if (image) say("Analysing the image now.");
       }
 
-      const cleaned = text
-        .replace(
-          new RegExp(`^(hey |ok |okay )?(${settings.assistantName}|jarvis)[,:!\\s]+`, "i"),
-          "",
-        )
-        .trim();
+      const nlu = analyzeUtterance(text, {
+        assistantName: settings.assistantName,
+        activeSiteLabel: lastSiteKeyRef.current ? siteLabel(lastSiteKeyRef.current) : null,
+      });
+      const cleaned = nlu.commandText;
 
       if (!image) {
         // Zero-credit local utility routing (timers, reminders, tasks/notes, status, math/unit/tz/fx)
@@ -813,7 +814,7 @@ function Index() {
           }
         }
         const sourceMessages = opts?.baseMessages ?? messages;
-        const maxHistoryTurns = useLocalOllama ? 4 : isEco ? 6 : 20;
+        const maxHistoryTurns = useLocalOllama ? 8 : isEco ? 6 : 20;
         const history = [
           // Older turns are sent as text only — image bytes stay with the latest turn.
           ...pruneMessages(opts?.skipUserPush ? sourceMessages.slice(0, -1) : sourceMessages).slice(
@@ -891,11 +892,28 @@ function Index() {
             { id: assistantId, role: "assistant", content: "", at: Date.now() },
           ]);
 
-          const factsList = memory.facts.slice(-3).map((f) => f.text);
+          const factsList = memory.facts.slice(-5).map((f) => f.text);
+          const nowContext = new Date().toLocaleString(undefined, {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+          const activeSiteCtx = lastSiteKeyRef.current
+            ? `Active site/app context: ${siteLabel(lastSiteKeyRef.current)}.`
+            : "";
+          const pendingCtx =
+            reminders.reminders.length > 0
+              ? `Pending reminders/timers: ${reminders.reminders.length}.`
+              : "";
           const localSystem = [
-            `You are ${settings.assistantName}, a helpful desktop AI assistant built by ROSHAN, Founder & CEO of INDUS FORGE.`,
-            `Address the user as "${settings.userName}".`,
-            "Answer the user's latest question directly and naturally in 1-3 short sentences without repeating words or phrases.",
+            `You are ${settings.assistantName}, a perceptive desktop AI assistant built by ROSHAN, Founder & CEO of INDUS FORGE.`,
+            `Address the user as "${settings.userName}". Current local time: ${nowContext}.`,
+            "Understand implied intent, conversational follow-ups, and tone nuances from the recent chat history. Answer directly and naturally in 1-4 concise sentences without repeating words or phrases.",
+            nlu.nuanceHint ? `Nuance guidance: ${nlu.nuanceHint}` : "",
+            activeSiteCtx,
+            pendingCtx,
             factsList.length ? `Known user facts: ${factsList.join("; ")}.` : "",
             effectivePersona ? `Style: ${effectivePersona}` : "",
           ]
@@ -954,7 +972,8 @@ function Index() {
               messages: history,
               assistantName: settings.assistantName,
               userName: settings.userName,
-              persona: effectivePersona || undefined,
+              persona:
+                [effectivePersona, nlu.nuanceHint].filter(Boolean).join(" ") || undefined,
               personaPreset: settings.personaPreset,
               facts: isEco
                 ? memory.facts.slice(-5).map((f) => f.text)
