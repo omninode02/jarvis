@@ -311,7 +311,7 @@ export function useWakeWord({
             rec.start();
             maxCapTimer = setTimeout(() => {
               if (recorder?.state === "recording") recorder.stop();
-            }, 4200);
+            }, 2400);
           };
 
           processor.onaudioprocess = (ev) => {
@@ -353,7 +353,7 @@ export function useWakeWord({
 
             noiseFloor = Math.min(0.05, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
 
-            if (enabled && rms > 0.01) {
+            if (enabled && rms > Math.max(0.018, noiseFloor * 3.0)) {
               if (!recorder && !transcribing) startClip();
               if (silenceTimer) {
                 clearTimeout(silenceTimer);

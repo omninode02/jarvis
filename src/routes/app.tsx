@@ -274,7 +274,11 @@ function Index() {
         t === "Listening…" ||
         t === "Transcribing…" ||
         t.startsWith("Didn't catch that");
-      interimRef.current = isUiStatus ? "" : t;
+      if (isUiStatus) {
+        interimRef.current = "";
+        return;
+      }
+      interimRef.current = t;
       setInput(t);
     },
   });
@@ -1318,7 +1322,7 @@ function Index() {
 
     void voice.startListening((text) => finish(text));
     // Safety net: if no final result arrives, use the interim transcript.
-    timer = setTimeout(() => finish(interimRef.current), 15000);
+    timer = setTimeout(() => finish(interimRef.current), 32000);
   }, [voice]);
 
   // Keeps the mic re-arming after each reply while conversation mode is live,
@@ -1336,7 +1340,7 @@ function Index() {
         "speechSynthesis" in window &&
         (window.speechSynthesis.speaking || window.speechSynthesis.pending);
       if (convoRef.current && !stillSpeaking) captureAfterWake();
-    }, 1100);
+    }, 550);
     return () => clearTimeout(t);
   }, [convo, busy, voice.speaking, voice.listening, captureAfterWake]);
 
@@ -1399,14 +1403,6 @@ function Index() {
       setConvo(true);
     },
   });
-
-  // Turning voice activation off in settings also ends conversation mode.
-  useEffect(() => {
-    if (!settings.wakeWord && convo) {
-      setConvo(false);
-      voice.stopListening();
-    }
-  }, [settings.wakeWord, convo, voice]);
 
   const analyzeClipboard = useCallback(
     async (mode: "explain" | "summarize" | "remember") => {

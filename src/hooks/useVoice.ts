@@ -210,7 +210,7 @@ export function useVoice({
 
         const rec = mediaRecorderRef.current;
         if (rec && rec.state === "recording") {
-          const speechThreshold = Math.max(0.008, ambientFloor * 2.4);
+          const speechThreshold = Math.max(0.0045, ambientFloor * 1.8);
           if (rms > speechThreshold) {
             heardSpeechRef.current = true;
             if (silenceTimerRef.current) {
@@ -218,14 +218,14 @@ export function useVoice({
               silenceTimerRef.current = null;
             }
           } else {
-            ambientFloor = Math.min(0.025, Math.max(0.003, ambientFloor * 0.96 + rms * 0.04));
+            ambientFloor = Math.min(0.02, Math.max(0.0025, ambientFloor * 0.96 + rms * 0.04));
             if (heardSpeechRef.current && !silenceTimerRef.current) {
               silenceTimerRef.current = setTimeout(() => {
                 silenceTimerRef.current = null;
                 if (mediaRecorderRef.current?.state === "recording") {
                   mediaRecorderRef.current.stop();
                 }
-              }, 600);
+              }, 900);
             }
           }
         }
@@ -363,6 +363,8 @@ export function useVoice({
     (text: string, overrideVoiceURI?: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       if (!text.trim()) return;
+      isSpeakingRef.current = true;
+      setSpeaking(true);
       pauseRecognitionForSpeech();
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(utterFor(text, overrideVoiceURI));
@@ -376,6 +378,8 @@ export function useVoice({
     (text: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       if (!text.trim()) return;
+      isSpeakingRef.current = true;
+      setSpeaking(true);
       pauseRecognitionForSpeech();
       window.speechSynthesis.speak(utterFor(text));
     },
@@ -551,7 +555,7 @@ export function useVoice({
       releaseMic("dictation");
 
       const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      if (blob.size < 400 || !heardSpeechRef.current) {
+      if (blob.size < 400 || (!heardSpeechRef.current && blob.size < 1500)) {
         cbRef.current.onInterim?.("");
         return;
       }
@@ -635,7 +639,7 @@ export function useVoice({
       if (mediaRecorderRef.current?.state === "recording") {
         mediaRecorderRef.current.stop();
       }
-    }, 6500);
+    }, 30000);
     setListening(true);
     return true;
   }, [lang, stopMeter]);
