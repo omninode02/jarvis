@@ -106,44 +106,44 @@ const SYSTEM_CAPABILITIES = [
   {
     icon: Mic,
     code: "SYS-01",
-    title: "Low-Latency Voice & Hotkeys",
+    title: "Double-Snap & Whistle Triggers",
     detail:
-      "650ms end-of-speech turn-taking, live Robotic Eyes overlay, and global shortcuts like Ctrl+Shift+J and Alt+Space.",
+      "100% local DSP sound triggers with ZCR filtering, 3s Waveform Test, Personal Snap Calibration, plus Ctrl+Shift+J global hotkey.",
   },
   {
     icon: BellRing,
     code: "SYS-02",
-    title: "Stark Protocols (Ctrl+K)",
+    title: "Floating Desktop Orb",
     detail:
-      "Launch Morning Briefing, Deep Focus (25m), CoderX Workspace, Night Ops, Diagnostics, and Clipboard Neural Guard in one keystroke.",
+      "Always-visible blue orb above Chrome, WhatsApp & Explorer with Quick-Ask mini bar, Clipboard Assistant, and live timer badge.",
   },
   {
     icon: Compass,
     code: "SYS-03",
-    title: "Chained App & Web Commands",
+    title: "CDP Browser Automation",
     detail:
-      "Say \"open YouTube and search for...\" or issue follow-up search and play commands inside the app you just opened.",
+      "Multi-step YouTube, Google & GitHub README workflows with smart element clicking, scrolling, summaries, and safety confirmation.",
   },
   {
     icon: PictureInPicture2,
     code: "SYS-04",
-    title: "Windows OS & App Control",
+    title: "Transparent Sci-Fi Autopilot",
     detail:
-      "Open VS Code, Terminal, folders, adjust volume/brightness, lock screen, or toggle media directly with zero LLM credits.",
+      "Switch to a translucent central-orb voice autopilot HUD, and launch apps like Explorer or WhatsApp in compact mini-windows.",
   },
   {
     icon: Database,
     code: "SYS-05",
-    title: "Persistent Memory & Threads",
+    title: "Private Username + Password Accounts",
     detail:
-      "Organize named threads, pin long-term facts in settings, and merge local history seamlessly with Supabase cloud sync.",
+      "Isolated per-user accounts with salted SHA-256 passwords so history, memory, and API keys never overlap, plus optional Email sync.",
   },
   {
     icon: ShieldCheck,
     code: "SYS-06",
-    title: "Edge-Hardened Workers Guard",
+    title: "Desktop Auto-Updater & NLU",
     detail:
-      "Origin verification, rate-limit bindings on every AI/TTS route, and zero exposure of private server secrets in client JS.",
+      "Built-in GitHub Releases updater, state-adaptive 3D orb, speech filler normalization, and edge-hardened Cloudflare Workers.",
   },
 ];
 

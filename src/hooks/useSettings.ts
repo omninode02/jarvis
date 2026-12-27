@@ -53,6 +53,8 @@ export type AssistantSettings = {
   popoutOnExit: boolean;
   /** Show the always-on-top floating desktop orb in the Windows desktop app. */
   floatingOrb: boolean;
+  /** Translucent Sci-Fi Autopilot HUD: shows only the central orb + live voice autopilot. */
+  transparentAutopilot: boolean;
   /** Enable local audio-based Finger Snap activation. */
   soundTriggerSnap: boolean;
   /** "double" (2 snaps within ~1s, prevents false triggers) or "single". */
@@ -183,6 +185,7 @@ const DEFAULTS: AssistantSettings = {
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: false,
   floatingOrb: true,
+  transparentAutopilot: false,
   soundTriggerSnap: false,
   soundTriggerSnapMode: "double",
   soundTriggerSnapProfile: null,

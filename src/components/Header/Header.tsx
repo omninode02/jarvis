@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Command, Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
+import { Command, Eye, Settings, LogIn, LogOut, PanelLeft, Smartphone } from "lucide-react";
 import { HAS_EXTERNAL_MOBILE_DOWNLOAD, MOBILE_DOWNLOAD_URL } from "@/lib/download";
 
 type Props = {
@@ -7,6 +7,8 @@ type Props = {
   onOpenSettings?: () => void;
   onOpenLeftDrawer?: () => void;
   onOpenCommandPalette?: () => void;
+  autopilot?: boolean;
+  onToggleAutopilot?: () => void;
   isDesktop?: boolean;
   signedIn: boolean;
   accountLabel?: string | undefined;
@@ -19,6 +21,8 @@ export function Header({
   onOpenSettings,
   onOpenLeftDrawer,
   onOpenCommandPalette,
+  autopilot = false,
+  onToggleAutopilot,
   isDesktop = false,
   signedIn,
   accountLabel,
@@ -72,6 +76,22 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {onToggleAutopilot && (
+          <button
+            type="button"
+            onClick={onToggleAutopilot}
+            title="Toggle Transparent Sci-Fi Autopilot Orb"
+            aria-label="Toggle Transparent Sci-Fi Autopilot Orb"
+            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition ${
+              autopilot
+                ? "border-cyan-400/60 bg-cyan-400/20 text-cyan-200 shadow-[0_0_16px_-4px_rgba(34,211,238,0.65)]"
+                : "border-border bg-white/[0.03] text-muted-foreground hover:border-white/25 hover:bg-white/[0.07] hover:text-foreground"
+            }`}
+          >
+            <Eye className="size-3.5 text-[color:var(--neon)]" />
+            <span className="hidden md:inline">{autopilot ? "Autopilot On" : "Autopilot"}</span>
+          </button>
+        )}
         {onOpenCommandPalette && (
           <button
             type="button"

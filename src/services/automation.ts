@@ -369,19 +369,33 @@ export function parseCommand(
   return null;
 }
 
-/** Opens a URL in a new browser tab or OS default browser (when inside Electron). */
+/** Opens a URL in a compact popup window (or compact Electron window) instead of full-screen. */
 export function launch(url: string, targetWindow?: Window | null): boolean {
   if (typeof window === "undefined") return false;
-  const desktop = (window as unknown as { jarvisDesktop?: { openExternal?: (u: string) => void } })
-    .jarvisDesktop;
+  const desktop = (
+    window as unknown as {
+      jarvisDesktop?: {
+        openCompactApp?: (u: string) => void;
+        openExternal?: (u: string) => void;
+      };
+    }
+  ).jarvisDesktop;
+  if (desktop?.openCompactApp) {
+    desktop.openCompactApp(url);
+    return true;
+  }
   if (desktop?.openExternal) {
     desktop.openExternal(url);
     return true;
   }
   const openerWin = targetWindow ?? window;
-  // NOTE: passing "noopener" makes window.open return null even on success,
-  // which previously triggered the fallback and opened the tab twice.
-  const win = openerWin.open(url, "_blank");
+  // NOTE: passing "noopener" makes window.open return null even on success.
+  const win =
+    openerWin.open(
+      url,
+      "jarvis-compact-app",
+      "width=920,height=640,popup=yes,resizable=yes,scrollbars=yes",
+    ) || openerWin.open(url, "_blank");
   if (win) {
     try {
       win.opener = null;

@@ -349,6 +349,35 @@ function openExternalSafe(url) {
   }
 }
 
+function openCompactAppWindow(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url.trim())) return;
+  const targetUrl = url.trim();
+  const { workArea } = screen.getPrimaryDisplay();
+  const width = Math.min(960, Math.max(680, Math.round(workArea.width * 0.62)));
+  const height = Math.min(680, Math.max(520, Math.round(workArea.height * 0.72)));
+  const x = workArea.x + Math.round((workArea.width - width) / 2);
+  const y = workArea.y + Math.round((workArea.height - height) / 2);
+
+  const appWin = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    backgroundColor: "#05060f",
+    autoHideMenuBar: true,
+    icon: path.join(__dirname, "icon.png"),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  appWin.webContents.setWindowOpenHandler(({ url: childUrl }) => {
+    openExternalSafe(childUrl);
+    return { action: "deny" };
+  });
+  void appWin.loadURL(targetUrl);
+}
+
 function openJarvisWindow() {
   if (!mainWin || mainWin.isDestroyed()) {
     createWindow();
@@ -593,6 +622,12 @@ ipcMain.on("set-floating-orb", (_e, on) =>
 );
 ipcMain.handle("get-floating-orb", () => isOrbEnabled(app));
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
+ipcMain.on("open-compact-app", (_e, url) => openCompactAppWindow(url));
+ipcMain.on("set-transparent-mode", (_e, on) => {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.setOpacity(on ? 0.88 : 1.0);
+  }
+});
 ipcMain.on("show-notification", (_e, payload) => {
   showDesktopAlert(payload?.title, payload?.body, { focusWindow: Boolean(payload?.focusWindow) });
 });

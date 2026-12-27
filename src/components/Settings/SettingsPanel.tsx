@@ -593,6 +593,19 @@ export function SettingsPanel({
                     Colour applies instantly across the interface.
                   </p>
                 </div>
+                <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                  <div>
+                    <p className="text-sm">Transparent Sci-Fi Autopilot HUD</p>
+                    <p className="text-[0.65rem] text-muted-foreground">
+                      Shows a translucent central-orb HUD with continuous local voice autopilot.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="Transparent sci-fi autopilot HUD"
+                    checked={settings.transparentAutopilot}
+                    onCheckedChange={(v) => update("transparentAutopilot", v)}
+                  />
+                </div>
               </TabsContent>
 
               <TabsContent value="voice" className="mt-0 space-y-5">

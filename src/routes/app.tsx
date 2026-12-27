@@ -103,6 +103,7 @@ type DesktopBridge = {
   setVoiceShortcut?: (accel: string) => void;
   focusMain?: () => void;
   setFloatingOrb?: (on: boolean) => void;
+  setTransparentMode?: (on: boolean) => void;
   getFloatingOrb?: () => Promise<boolean>;
   updateOrbState?: (patch: {
     aiState?: string;
@@ -1641,6 +1642,16 @@ function Index() {
   }, [analyzeClipboard, settings.floatingOrb, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
 
   useEffect(() => {
+    getDesktopBridge()?.setTransparentMode?.(settings.transparentAutopilot);
+    if (settings.transparentAutopilot && !booting) {
+      setConvo(true);
+      if (!voice.listening && !voice.speaking && !busy) {
+        captureAfterWake();
+      }
+    }
+  }, [booting, busy, captureAfterWake, settings.transparentAutopilot, voice]);
+
+  useEffect(() => {
     const activeTimer = reminders.reminders
       .filter((r) => r.kind === "timer" && r.dueAt > Date.now())
       .sort((a, b) => a.dueAt - b.dueAt)[0];
@@ -1768,6 +1779,16 @@ function Index() {
           }}
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          autopilot={settings.transparentAutopilot}
+          onToggleAutopilot={() => {
+            const next = !settings.transparentAutopilot;
+            setNow("transparentAutopilot", next);
+            if (!next) {
+              setConvo(false);
+              voice.stopListening();
+            }
+            toast.info(next ? "Transparent Sci-Fi Autopilot engaged" : "Full OS Console restored");
+          }}
           isDesktop={isDesktopApp}
           signedIn={signedIn}
           accountLabel={signedIn ? (user?.email ?? undefined) : operatorProfiles.activeProfile.name}
@@ -1775,7 +1796,7 @@ function Index() {
           onSignOut={() => void signOut()}
         />
 
-        {!syncBannerDismissed && (
+        {!syncBannerDismissed && !settings.transparentAutopilot && (
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md">
             <div className="flex min-w-0 items-center gap-2">
               <span
@@ -1837,8 +1858,15 @@ function Index() {
           </div>
         )}
 
-        <main className="flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]">
-          <div className="hidden h-full min-h-0 xl:block">
+        <main
+          className={
+            settings.transparentAutopilot
+              ? "flex min-h-0 flex-1 flex-col items-center justify-center pb-6"
+              : "flex min-h-0 flex-1 flex-col gap-4 pb-4 xl:grid xl:grid-cols-[330px_minmax(0,1fr)_330px] xl:items-stretch xl:gap-5 2xl:grid-cols-[380px_minmax(0,1fr)_380px]"
+          }
+        >
+          {!settings.transparentAutopilot && (
+            <div className="hidden h-full min-h-0 xl:block">
             <LeftSidebar
               diag={diagnostics}
               facts={memory.facts.length}
@@ -1862,7 +1890,8 @@ function Index() {
                 }
               }}
             />
-          </div>
+            </div>
+          )}
 
           {/* Minimalist Mobile Edition Header & Player (never overlaps Desktop HUD) */}
           <section className="flex shrink-0 flex-col gap-2 md:hidden">
@@ -1913,8 +1942,12 @@ function Index() {
             </div>
           </section>
 
-          {/* Desktop Center HUD (hidden on <md so mobile stays minimalist) */}
-          <section className="hidden shrink-0 flex-col items-center justify-center md:flex xl:h-full xl:min-h-0">
+          {/* Desktop Center HUD (also shown in Transparent Sci-Fi Autopilot mode) */}
+          <section
+            className={`${
+              settings.transparentAutopilot ? "flex" : "hidden md:flex"
+            } shrink-0 flex-col items-center justify-center xl:h-full xl:min-h-0`}
+          >
             <div
               className={`grid shrink-0 place-items-center transition-transform duration-300 ${
                 messages.length > 0 && !chatMinimized
@@ -2043,11 +2076,12 @@ function Index() {
             </p>
           </section>
 
-          <section
-            className={`flex min-h-0 min-w-0 flex-col xl:h-full ${
-              chatMinimized ? "mt-auto justify-end xl:mt-0" : "flex-1"
-            }`}
-          >
+          {!settings.transparentAutopilot && (
+            <section
+              className={`flex min-h-0 min-w-0 flex-col xl:h-full ${
+                chatMinimized ? "mt-auto justify-end xl:mt-0" : "flex-1"
+              }`}
+            >
             <ChatPanel
               messages={messages}
               input={input}
@@ -2095,6 +2129,7 @@ function Index() {
               <span className="brand-mark text-[0.64rem]">Indus Forge</span>
             </p>
           </section>
+          )}
         </main>
       </div>
 

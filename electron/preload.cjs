@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   hideToTray: () => ipcRenderer.send("hide-to-tray"),
   quitApp: () => ipcRenderer.send("quit-app"),
   openExternal: (url) => ipcRenderer.send("open-external", String(url || "")),
+  openCompactApp: (url) => ipcRenderer.send("open-compact-app", String(url || "")),
+  setTransparentMode: (on) => ipcRenderer.send("set-transparent-mode", !!on),
   showNotification: (title, body, opts) =>
     ipcRenderer.send("show-notification", {
       title: String(title || "J.A.R.V.I.S."),
