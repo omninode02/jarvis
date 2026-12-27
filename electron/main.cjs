@@ -25,6 +25,10 @@ const {
   closeBrowserSession,
 } = require("./browser-automation.cjs");
 const {
+  checkForUpdates,
+  downloadAndInstallUpdate,
+} = require("./updater.cjs");
+const {
   isOrbEnabled,
   createFloatingOrb,
   destroyFloatingOrb,
@@ -629,6 +633,19 @@ ipcMain.handle("browser-confirm", (_e, payload) =>
   resolveBrowserConfirmation(String(payload?.taskId || ""), Boolean(payload?.approved)),
 );
 ipcMain.handle("browser-status", () => getBrowserStatus());
+ipcMain.handle("updater-check", () => checkForUpdates(app));
+ipcMain.handle("updater-install", (event, downloadUrl) =>
+  downloadAndInstallUpdate(
+    app,
+    String(downloadUrl || ""),
+    (progress) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send("updater-progress", progress);
+      }
+    },
+    () => exitJarvisApp(),
+  ),
+);
 
 app.whenReady().then(() => {
   createWindow();

@@ -3,6 +3,7 @@ import { acquireMic, releaseMic } from "@/lib/mic-arbiter";
 import {
   SoundTriggerEngine,
   computeTimeStats,
+  type SnapFingerprint,
   type SnapMode,
   type SoundTriggerKind,
   type TriggerDetection,
@@ -13,6 +14,7 @@ export type SoundTriggerStatus = "idle" | "listening" | "paused" | "denied" | "e
 type Options = {
   snapEnabled: boolean;
   snapMode?: SnapMode;
+  snapProfile?: SnapFingerprint | null;
   whistleEnabled: boolean;
   sensitivity: number;
   cooldownMs: number;
@@ -30,6 +32,7 @@ type Options = {
 export function useSoundTriggers({
   snapEnabled,
   snapMode = "double",
+  snapProfile = null,
   whistleEnabled,
   sensitivity,
   cooldownMs,
@@ -45,8 +48,8 @@ export function useSoundTriggers({
 
   const cbRef = useRef(onTrigger);
   cbRef.current = onTrigger;
-  const cfgRef = useRef({ snapEnabled, snapMode, whistleEnabled, sensitivity, cooldownMs });
-  cfgRef.current = { snapEnabled, snapMode, whistleEnabled, sensitivity, cooldownMs };
+  const cfgRef = useRef({ snapEnabled, snapMode, snapProfile, whistleEnabled, sensitivity, cooldownMs });
+  cfgRef.current = { snapEnabled, snapMode, snapProfile, whistleEnabled, sensitivity, cooldownMs };
 
   const anyEnabled = snapEnabled || whistleEnabled;
 

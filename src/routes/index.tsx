@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import {
   ArrowRight,
   ChevronRight,
@@ -17,9 +17,15 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { ArcReactorHero } from "@/components/Landing/ArcReactorHero";
-import { TelemetryShowcase } from "@/components/Landing/TelemetryShowcase";
-import { ApiKeyGuideModal } from "@/components/Settings/ApiKeyGuideModal";
+const ArcReactorHero = lazy(() =>
+  import("@/components/Landing/ArcReactorHero").then((m) => ({ default: m.ArcReactorHero })),
+);
+const TelemetryShowcase = lazy(() =>
+  import("@/components/Landing/TelemetryShowcase").then((m) => ({ default: m.TelemetryShowcase })),
+);
+const ApiKeyGuideModal = lazy(() =>
+  import("@/components/Settings/ApiKeyGuideModal").then((m) => ({ default: m.ApiKeyGuideModal })),
+);
 import { useAuth } from "@/hooks/useAuth";
 import { WINDOWS_DOWNLOAD_URL } from "@/lib/download";
 
@@ -442,12 +448,18 @@ function LandingPage() {
             </div>
 
             {/* Right Interactive Kinetic Arc Reactor + Live Particle Orb */}
-            <ArcReactorHero fxPaused={fxPaused} />
+            <Suspense
+              fallback={<div className="h-[340px] w-full rounded-2xl bg-white/[0.02]" />}
+            >
+              <ArcReactorHero fxPaused={fxPaused} />
+            </Suspense>
           </div>
         </section>
 
         {/* Capability Showcase, Subsystem Matrix & Windows Companion */}
-        <TelemetryShowcase onDownloadStart={openPostDownloadGuide} />
+        <Suspense fallback={<div className="mx-auto h-64 max-w-[1340px]" />}>
+          <TelemetryShowcase onDownloadStart={openPostDownloadGuide} />
+        </Suspense>
       </main>
 
       {/* ── Landmark Footer ────────────────────────────────────────── */}
@@ -509,16 +521,20 @@ function LandingPage() {
         </div>
       </footer>
 
-      <ApiKeyGuideModal
-        open={downloadGuideOpen}
-        context="download"
-        onClose={() => setDownloadGuideOpen(false)}
-        onOpenSettings={() => {
-          setDownloadGuideOpen(false);
-          void navigate({ to: "/app", search: { openSettings: "providers" } });
-        }}
-        onDismissForever={() => setDownloadGuideOpen(false)}
-      />
+      {downloadGuideOpen && (
+        <Suspense fallback={null}>
+          <ApiKeyGuideModal
+            open={downloadGuideOpen}
+            context="download"
+            onClose={() => setDownloadGuideOpen(false)}
+            onOpenSettings={() => {
+              setDownloadGuideOpen(false);
+              void navigate({ to: "/app", search: { openSettings: "providers" } });
+            }}
+            onDismissForever={() => setDownloadGuideOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

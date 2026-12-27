@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Check, AlertTriangle, Sparkles, Volume2 } from "lucide-react";
-import { SoundTriggerEngine, type SoundTriggerKind } from "@/services/sound-triggers";
+import {
+  SoundTriggerEngine,
+  computeTimeStats,
+  computeSpectralFeatures,
+  type SnapFingerprint,
+  type SoundTriggerKind,
+} from "@/services/sound-triggers";
 
 const BARS = 24;
 const SPEECH_LEVEL = 0.12;
@@ -10,6 +16,8 @@ type Props = {
   onSensitivityChange?: (v: number) => void;
   deviceId?: string;
   onDeviceChange?: (id: string) => void;
+  snapProfile?: SnapFingerprint | null;
+  onSnapProfileChange?: (profile: SnapFingerprint | null) => void;
 };
 
 /** Self-contained mic meter, device selector, push-to-talk & snap/whistle calibration test. */
@@ -18,6 +26,8 @@ export function MicCalibration({
   onSensitivityChange,
   deviceId = "",
   onDeviceChange,
+  snapProfile = null,
+  onSnapProfileChange,
 }: Props) {
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +39,7 @@ export function MicCalibration({
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [testingKind, setTestingKind] = useState<SoundTriggerKind | null>(null);
   const [capturing, setCapturing] = useState(false);
+  const [calibratingSnap, setCalibratingSnap] = useState(false);
   const [captureReport, setCaptureReport] = useState<{
     snapDetected: boolean;
     whistleDetected: boolean;
@@ -273,6 +284,81 @@ export function MicCalibration({
     }
   };
 
+  /** Captures a 2.5s window to learn the user's personal snap peak, high-band ratio & ZCR. */
+  const calibrateMySnap = async () => {
+    if (!onSnapProfileChange) return;
+    setError(null);
+    setCalibratingSnap(true);
+    let localStream: MediaStream | null = null;
+    let localCtx: AudioContext | null = null;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+      const Ctx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      localCtx = new Ctx();
+      const analyser = localCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.15;
+      localCtx.createMediaStreamSource(localStream).connect(analyser);
+
+      const timeBuf = new Float32Array(analyser.fftSize);
+      const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      let bestPeak = 0;
+      let bestHighBand = 0.52;
+      let bestZcr = 0.12;
+
+      await new Promise<void>((resolve) => {
+        const startedAt = Date.now();
+        intervalId = setInterval(() => {
+          if (!localCtx) return;
+          analyser.getFloatTimeDomainData(timeBuf);
+          analyser.getByteFrequencyData(freqBuf);
+          const { rms, peak, zcr } = computeTimeStats(timeBuf);
+          const { highBandRatio } = computeSpectralFeatures(
+            freqBuf,
+            localCtx.sampleRate,
+            analyser.fftSize,
+          );
+          const crest = peak / Math.max(0.002, rms);
+          if (peak > bestPeak && crest >= 2.8 && highBandRatio >= 0.4) {
+            bestPeak = peak;
+            bestHighBand = highBandRatio;
+            bestZcr = zcr;
+          }
+          if (Date.now() - startedAt >= 2500) resolve();
+        }, 40);
+      });
+
+      if (bestPeak < 0.08) {
+        setError("No clear finger snap heard during calibration. Try snapping closer to the mic.");
+      } else {
+        onSnapProfileChange({
+          peakMin: Math.max(0.09, Number((bestPeak * 0.7).toFixed(3))),
+          highBandMin: Math.max(0.42, Number((bestHighBand * 0.82).toFixed(3))),
+          zcrMin: Math.max(0.1, Number((bestZcr * 0.75).toFixed(3))),
+          calibratedAt: Date.now(),
+        });
+      }
+    } catch {
+      setError("Could not access microphone for snap calibration.");
+    } finally {
+      if (intervalId) clearInterval(intervalId);
+      localStream?.getTracks().forEach((t) => t.stop());
+      void localCtx?.close().catch(() => {});
+      setCalibratingSnap(false);
+    }
+  };
+
   const beginHold = () => {
     if (!active) return;
     holdingRef.current = true;
@@ -472,6 +558,35 @@ export function MicCalibration({
             <Check className="size-3.5 shrink-0" />
             <span>{testResult.message}</span>
           </p>
+        )}
+
+        {onSnapProfileChange && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+            <div className="text-[0.65rem] text-muted-foreground">
+              {snapProfile
+                ? `Personal snap calibrated (min peak ${Math.round(snapProfile.peakMin * 100)}%, high-band ${Math.round(snapProfile.highBandMin * 100)}%)`
+                : "Optional: calibrate to your own snap for your microphone."}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={calibratingSnap}
+                onClick={() => void calibrateMySnap()}
+                className="rounded-lg border border-[color:var(--neon)]/50 bg-[color:var(--neon)]/10 px-2.5 py-1 text-[0.68rem] font-medium text-[color:var(--neon)] transition hover:bg-[color:var(--neon)]/20 disabled:opacity-50"
+              >
+                {calibratingSnap ? "Snap Once Now..." : "Calibrate My Snap"}
+              </button>
+              {snapProfile && (
+                <button
+                  type="button"
+                  onClick={() => onSnapProfileChange(null)}
+                  className="rounded-lg border border-white/15 px-2 py-1 text-[0.68rem] text-muted-foreground hover:text-foreground"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
         )}
       </div>
 

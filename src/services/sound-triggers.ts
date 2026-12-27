@@ -16,10 +16,19 @@ export type TriggerDetection = {
 
 export type SnapMode = "double" | "single";
 
+export type SnapFingerprint = {
+  peakMin: number;
+  highBandMin: number;
+  zcrMin: number;
+  calibratedAt: number;
+};
+
 export type SoundTriggerConfig = {
   snapEnabled: boolean;
   /** "double" (recommended, ~0 false triggers) or "single". */
   snapMode?: SnapMode;
+  /** Optional personal snap calibration profile from Mic & Triggers Test. */
+  snapProfile?: SnapFingerprint | null;
   whistleEnabled: boolean;
   /** Sensitivity from 0.2 (strict) to 0.95 (sensitive). Default 0.6. */
   sensitivity: number;
@@ -190,8 +199,11 @@ export class SoundTriggerEngine {
         }
       }
 
-      const minPeak = 0.38 - sens * 0.18; // 0.272 at 0.6 sens -> rejects slight sounds
+      const profile = config.snapProfile;
+      const minPeak = profile ? profile.peakMin : 0.38 - sens * 0.18;
       const minSpike = 8.5 - sens * 3.0; // 6.7x above adaptive noise floor at 0.6 sens
+      const minHighBand = profile ? profile.highBandMin : 0.52;
+      const minZcr = profile ? profile.zcrMin : 0.12;
       const crest = peak / Math.max(0.002, rms);
       const spike = peak / Math.max(0.004, this.noiseFloor);
 
@@ -199,8 +211,8 @@ export class SoundTriggerEngine {
         peak >= minPeak &&
         spike >= minSpike &&
         crest >= 3.6 &&
-        highBandRatio >= 0.52 &&
-        zcr >= 0.12
+        highBandRatio >= minHighBand &&
+        zcr >= minZcr
       ) {
         const conf = Math.min(
           1,

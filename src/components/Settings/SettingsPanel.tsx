@@ -118,6 +118,16 @@ export function SettingsPanel({
 }: Props) {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [activeTab, setActiveTab] = useState<string>(initialTab || "edit");
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    ok: boolean;
+    currentVersion?: string;
+    latestVersion?: string;
+    updateAvailable?: boolean;
+    downloadUrl?: string;
+    error?: string;
+  } | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
   useEffect(() => {
     if (open && initialTab) {
@@ -705,6 +715,8 @@ export function SettingsPanel({
                     onSensitivityChange={(v) => update("soundTriggerSensitivity", v)}
                     deviceId={settings.soundTriggerDeviceId}
                     onDeviceChange={(id) => update("soundTriggerDeviceId", id)}
+                    snapProfile={settings.soundTriggerSnapProfile}
+                    onSnapProfileChange={(p) => update("soundTriggerSnapProfile", p)}
                   />
                 </div>
               </TabsContent>
@@ -723,6 +735,91 @@ export function SettingsPanel({
                 <p className="pt-4 font-mono text-xs text-muted-foreground">
                   Version 5.75 — AI Core
                 </p>
+
+                {isDesktop && (
+                  <div className="mx-auto mt-6 max-w-sm space-y-3 rounded-xl border border-border bg-white/[0.02] p-4 text-left">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">Desktop App Updater</p>
+                        <p className="text-[0.65rem] text-muted-foreground">
+                          Checks GitHub Releases for newer Windows installers.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={updateChecking || updateProgress !== null}
+                        onClick={() => {
+                          const bridge = (
+                            window as unknown as {
+                              jarvisDesktop?: {
+                                checkForUpdates?: () => Promise<typeof updateInfo>;
+                              };
+                            }
+                          ).jarvisDesktop;
+                          if (!bridge?.checkForUpdates) return;
+                          setUpdateChecking(true);
+                          void bridge
+                            .checkForUpdates()
+                            .then((res) => setUpdateInfo(res))
+                            .finally(() => setUpdateChecking(false));
+                        }}
+                        className="shrink-0 rounded-lg border border-[color:var(--neon)]/50 bg-[color:var(--neon)]/10 px-2.5 py-1.5 text-[0.68rem] font-medium text-[color:var(--neon)] transition hover:bg-[color:var(--neon)]/20 disabled:opacity-50"
+                      >
+                        {updateChecking ? "Checking..." : "Check for Updates"}
+                      </button>
+                    </div>
+
+                    {updateInfo && (
+                      <div className="space-y-2 text-[0.7rem]">
+                        {updateInfo.error ? (
+                          <p className="text-destructive">{updateInfo.error}</p>
+                        ) : updateInfo.updateAvailable ? (
+                          <div className="space-y-2">
+                            <p className="text-emerald-300">
+                              Update available: v{updateInfo.latestVersion} (current v
+                              {updateInfo.currentVersion})
+                            </p>
+                            {updateInfo.downloadUrl && (
+                              <button
+                                type="button"
+                                disabled={updateProgress !== null}
+                                onClick={() => {
+                                  const bridge = (
+                                    window as unknown as {
+                                      jarvisDesktop?: {
+                                        installUpdate?: (url: string) => Promise<{ ok: boolean }>;
+                                        onUpdaterProgress?: (
+                                          cb: (p: { percent?: number }) => void,
+                                        ) => () => void;
+                                      };
+                                    }
+                                  ).jarvisDesktop;
+                                  if (!bridge?.installUpdate || !updateInfo.downloadUrl) return;
+                                  setUpdateProgress(0);
+                                  const unsub = bridge.onUpdaterProgress?.((p) => {
+                                    if (typeof p.percent === "number") setUpdateProgress(p.percent);
+                                  });
+                                  void bridge.installUpdate(updateInfo.downloadUrl).finally(() => {
+                                    unsub?.();
+                                  });
+                                }}
+                                className="w-full rounded-lg bg-[color:var(--neon)] py-1.5 text-xs font-semibold text-slate-950 transition hover:opacity-90 disabled:opacity-50"
+                              >
+                                {updateProgress !== null
+                                  ? `Downloading Update (${updateProgress}%)...`
+                                  : "Download & Install Update"}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-muted-foreground">
+                            You are up to date (v{updateInfo.currentVersion}).
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </TabsContent>
             </div>
 

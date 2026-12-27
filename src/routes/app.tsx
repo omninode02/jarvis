@@ -139,6 +139,14 @@ type DesktopBridge = {
   onOrbAnalyzeClipboard?: (cb: () => void) => () => void;
   onOrbSubmitCommand?: (cb: (text: string) => void) => () => void;
   onOpenSettings?: (cb: () => void) => () => void;
+  checkForUpdates?: () => Promise<{
+    ok: boolean;
+    currentVersion?: string;
+    latestVersion?: string;
+    updateAvailable?: boolean;
+    downloadUrl?: string;
+  }>;
+  installUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; error?: string }>;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
@@ -1561,6 +1569,7 @@ function Index() {
   const soundTriggers = useSoundTriggers({
     snapEnabled: settings.soundTriggerSnap && !booting,
     snapMode: settings.soundTriggerSnapMode,
+    snapProfile: settings.soundTriggerSnapProfile,
     whistleEnabled: settings.soundTriggerWhistle && !booting,
     sensitivity: settings.soundTriggerSensitivity,
     cooldownMs: settings.soundTriggerCooldownMs,
@@ -1606,7 +1615,20 @@ function Index() {
       setSettingsOpen(true);
     });
     const unsubBrowser = bridge.onBrowserAutomationEvent?.((evt) => setBrowserTask(evt));
+    const updateTimer = setTimeout(() => {
+      void bridge.checkForUpdates?.().then((res) => {
+        if (res?.ok && res.updateAvailable && res.downloadUrl) {
+          toast.info(`J.A.R.V.I.S. v${res.latestVersion} is available`, {
+            action: {
+              label: "Update",
+              onClick: () => void bridge.installUpdate?.(res.downloadUrl!),
+            },
+          });
+        }
+      });
+    }, 5500);
     return () => {
+      clearTimeout(updateTimer);
       unsubVoice?.();
       unsubAuto?.();
       unsubOrb?.();

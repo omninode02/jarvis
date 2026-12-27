@@ -57,6 +57,13 @@ export type AssistantSettings = {
   soundTriggerSnap: boolean;
   /** "double" (2 snaps within ~1s, prevents false triggers) or "single". */
   soundTriggerSnapMode: "double" | "single";
+  /** Personal calibrated snap fingerprint from Mic & Triggers Test. */
+  soundTriggerSnapProfile: {
+    peakMin: number;
+    highBandMin: number;
+    zcrMin: number;
+    calibratedAt: number;
+  } | null;
   /** Enable local audio-based Mouth Whistle activation. */
   soundTriggerWhistle: boolean;
   /** Sensitivity (0.20 strict .. 0.95 sensitive) for snap & whistle detection. */
@@ -178,6 +185,7 @@ const DEFAULTS: AssistantSettings = {
   floatingOrb: true,
   soundTriggerSnap: false,
   soundTriggerSnapMode: "double",
+  soundTriggerSnapProfile: null,
   soundTriggerWhistle: false,
   soundTriggerSensitivity: 0.6,
   soundTriggerCooldownMs: 1600,
