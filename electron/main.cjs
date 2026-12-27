@@ -851,6 +851,10 @@ function createWindow() {
       liveEyeWin.close();
       liveEyeWin = null;
     }
+    isQuitting = true;
+    stopGestureSidecar(false);
+    stopWhisperWorker();
+    app.quit();
   });
 
   win.on("closed", () => {
@@ -858,6 +862,10 @@ function createWindow() {
       liveEyeWin.close();
       liveEyeWin = null;
     }
+    isQuitting = true;
+    stopGestureSidecar(false);
+    stopWhisperWorker();
+    app.quit();
     if (mainWin === win) mainWin = null;
   });
 
@@ -1157,5 +1165,8 @@ app.on("will-quit", () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin" && isQuitting) app.quit();
+  if (process.platform !== "darwin") {
+    isQuitting = true;
+    app.quit();
+  }
 });
