@@ -152,21 +152,43 @@ function setFloatingOrbEnabled(app, enabled, onStateChange) {
 
 function moveFloatingOrbBy(dx, dy) {
   if (!orbWin || orbWin.isDestroyed()) return;
-  const [x, y] = orbWin.getPosition();
-  const nextX = Math.round(x + Number(dx || 0));
-  const nextY = Math.round(y + Number(dy || 0));
-  orbWin.setPosition(nextX, nextY);
+  const numDx = Number(dx);
+  const numDy = Number(dy);
+  if (!Number.isFinite(numDx) || !Number.isFinite(numDy)) return;
+  try {
+    const pos = orbWin.getPosition();
+    const x = Number(pos?.[0]);
+    const y = Number(pos?.[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const nextX = Math.trunc(Math.round(x + numDx));
+    const nextY = Math.trunc(Math.round(y + numDy));
+    if (!Number.isSafeInteger(nextX) || !Number.isSafeInteger(nextY)) return;
+    orbWin.setPosition(nextX, nextY);
+  } catch {
+    /* ignore transient drag/display coordinate errors */
+  }
 }
 
 function persistFloatingOrbPosition(app) {
   if (!orbWin || orbWin.isDestroyed()) return;
-  const [x, y] = orbWin.getPosition();
-  const clamped = clampToWorkArea(x, y);
-  if (clamped.x !== x || clamped.y !== y) {
-    orbWin.setPosition(clamped.x, clamped.y);
+  try {
+    const pos = orbWin.getPosition();
+    const x = Number(pos?.[0]);
+    const y = Number(pos?.[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const clamped = clampToWorkArea(x, y);
+    if (
+      Number.isSafeInteger(clamped.x) &&
+      Number.isSafeInteger(clamped.y) &&
+      (clamped.x !== x || clamped.y !== y)
+    ) {
+      orbWin.setPosition(clamped.x, clamped.y);
+    }
+    const cfg = loadOrbConfig(app);
+    saveOrbConfig(app, { ...cfg, x: clamped.x, y: clamped.y });
+  } catch {
+    /* ignore transient persistence errors */
   }
-  const cfg = loadOrbConfig(app);
-  saveOrbConfig(app, { ...cfg, x: clamped.x, y: clamped.y });
 }
 
 function showOrbContextMenu(app, actions) {
