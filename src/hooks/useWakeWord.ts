@@ -221,9 +221,10 @@ export function useWakeWord({
           stream = await navigator.mediaDevices.getUserMedia({
             audio: {
               echoCancellation: true,
-              // Keep noiseSuppression off so sharp percussive finger snaps aren't filtered out.
+              // Keep noiseSuppression off so sharp percussive finger snaps aren't filtered out,
+              // while enabling AGC so laptop mics pick up snaps and "Hey Jarvis" clearly.
               noiseSuppression: false,
-              autoGainControl: false,
+              autoGainControl: true,
             },
           });
           if (!alive) {
@@ -311,7 +312,7 @@ export function useWakeWord({
             rec.start();
             maxCapTimer = setTimeout(() => {
               if (recorder?.state === "recording") recorder.stop();
-            }, 2400);
+            }, 1800);
           };
 
           processor.onaudioprocess = (ev) => {
@@ -335,11 +336,11 @@ export function useWakeWord({
 
             // Continuous block-by-block snap detection: sharp impulse over ambient floor
             // with high-frequency crack (distinguishes finger snaps from voice/desk thuds).
-            if (snapEnabled && Date.now() - lastSnapAt > 1600) {
+            if (snapEnabled && Date.now() - lastSnapAt > 1500) {
               const isSnap =
-                peak > Math.max(0.06, noiseFloor * 5.0) &&
-                rms > Math.max(0.009, noiseFloor * 2.5) &&
-                highFreqRatio > 0.45;
+                peak > Math.max(0.035, noiseFloor * 3.8) &&
+                rms > Math.max(0.005, noiseFloor * 2.0) &&
+                highFreqRatio > 0.38;
               if (isSnap) {
                 lastSnapAt = Date.now();
                 w.jarvisDesktop?.focusMain?.();
@@ -351,9 +352,9 @@ export function useWakeWord({
               }
             }
 
-            noiseFloor = Math.min(0.05, Math.max(0.003, noiseFloor * 0.96 + rms * 0.04));
+            noiseFloor = Math.min(0.04, Math.max(0.002, noiseFloor * 0.96 + rms * 0.04));
 
-            if (enabled && rms > Math.max(0.018, noiseFloor * 3.0)) {
+            if (enabled && rms > Math.max(0.007, noiseFloor * 2.2)) {
               if (!recorder && !transcribing) startClip();
               if (silenceTimer) {
                 clearTimeout(silenceTimer);
@@ -363,7 +364,7 @@ export function useWakeWord({
               silenceTimer = setTimeout(() => {
                 silenceTimer = null;
                 if (recorder?.state === "recording") recorder.stop();
-              }, 550);
+              }, 450);
             }
           };
         } catch {
