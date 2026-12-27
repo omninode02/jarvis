@@ -53,6 +53,16 @@ export type AssistantSettings = {
   popoutOnExit: boolean;
   /** Show the always-on-top floating desktop orb in the Windows desktop app. */
   floatingOrb: boolean;
+  /** Enable local audio-based Finger Snap activation. */
+  soundTriggerSnap: boolean;
+  /** Enable local audio-based Mouth Whistle activation. */
+  soundTriggerWhistle: boolean;
+  /** Sensitivity (0.20 strict .. 0.95 sensitive) for snap & whistle detection. */
+  soundTriggerSensitivity: number;
+  /** Cooldown in ms after a sound trigger activates Jarvis. */
+  soundTriggerCooldownMs: number;
+  /** Selected microphone deviceId ("" = system default). */
+  soundTriggerDeviceId: string;
   /** Start Jarvis silently in the system tray when Windows boots (Desktop app). */
   launchOnBoot: boolean;
   /** Speak detected camera hand gestures aloud via Python background TTS. */
@@ -164,6 +174,11 @@ const DEFAULTS: AssistantSettings = {
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: false,
   floatingOrb: true,
+  soundTriggerSnap: false,
+  soundTriggerWhistle: false,
+  soundTriggerSensitivity: 0.6,
+  soundTriggerCooldownMs: 1600,
+  soundTriggerDeviceId: "",
   launchOnBoot: false,
   gestureSpeech: true,
 };

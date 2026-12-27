@@ -62,6 +62,8 @@ type Props = {
   pendingReminders: number;
   stats: AiStats;
   isDesktop?: boolean | undefined;
+  soundTriggerStatus?: "idle" | "listening" | "paused" | "denied" | "error";
+  soundTriggerPermission?: "unknown" | "granted" | "denied";
   initialTab?: string | undefined;
   onOpenApiKeyGuide?: (() => void) | undefined;
 };
@@ -109,6 +111,8 @@ export function SettingsPanel({
   pendingReminders,
   stats,
   isDesktop = false,
+  soundTriggerStatus = "idle",
+  soundTriggerPermission = "unknown",
   initialTab,
   onOpenApiKeyGuide,
 }: Props) {
@@ -623,8 +627,63 @@ export function SettingsPanel({
                 </div>
 
                 <div className="space-y-3 border-t border-border pt-4">
-                  <p className="label-hud text-muted-foreground">Input · microphone</p>
-                  <MicCalibration />
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="label-hud text-muted-foreground">Sound Trigger Activation</p>
+                    <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[0.6rem] uppercase text-muted-foreground">
+                      Mic: {soundTriggerPermission} · {soundTriggerStatus}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                    <div>
+                      <p className="text-sm">Enable Finger Snap Detection</p>
+                      <p className="text-[0.65rem] text-muted-foreground">
+                        Detects sharp finger-snap transients locally (zero STT/cloud).
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label="Enable finger snap detection"
+                      checked={settings.soundTriggerSnap}
+                      onCheckedChange={(v) => update("soundTriggerSnap", v)}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                    <div>
+                      <p className="text-sm">Enable Mouth Whistle Detection</p>
+                      <p className="text-[0.65rem] text-muted-foreground">
+                        Detects sustained tonal mouth whistles (900–3600 Hz) locally.
+                      </p>
+                    </div>
+                    <Switch
+                      aria-label="Enable mouth whistle detection"
+                      checked={settings.soundTriggerWhistle}
+                      onCheckedChange={(v) => update("soundTriggerWhistle", v)}
+                    />
+                  </div>
+
+                  {(settings.soundTriggerSnap || settings.soundTriggerWhistle) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        update("soundTriggerSnap", false);
+                        update("soundTriggerWhistle", false);
+                      }}
+                      className="w-full rounded-xl border border-border bg-white/[0.03] py-2 text-xs text-muted-foreground transition hover:border-destructive/50 hover:text-destructive"
+                    >
+                      Disable All Sound-Trigger Detection
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3 border-t border-border pt-4">
+                  <p className="label-hud text-muted-foreground">Input · microphone &amp; calibration</p>
+                  <MicCalibration
+                    sensitivity={settings.soundTriggerSensitivity}
+                    onSensitivityChange={(v) => update("soundTriggerSensitivity", v)}
+                    deviceId={settings.soundTriggerDeviceId}
+                    onDeviceChange={(id) => update("soundTriggerDeviceId", id)}
+                  />
                 </div>
               </TabsContent>
 

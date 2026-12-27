@@ -36,6 +36,7 @@ import {
   unlockReminderAudio,
 } from "@/hooks/useReminders";
 import { useAuth } from "@/hooks/useAuth";
+import { useSoundTriggers } from "@/hooks/useSoundTriggers";
 import { useCloudSync } from "@/hooks/useCloudSync";
 import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
@@ -100,6 +101,7 @@ type DesktopBridge = {
   hideToTray?: () => void;
   openExternal?: (url: string) => void;
   setVoiceShortcut?: (accel: string) => void;
+  focusMain?: () => void;
   setFloatingOrb?: (on: boolean) => void;
   getFloatingOrb?: () => Promise<boolean>;
   setAutoLaunch?: (on: boolean) => void;
@@ -1547,6 +1549,27 @@ function Index() {
     bridge?.setVoiceShortcut?.(settings.voiceShortcut);
   }, [settings.voiceShortcut]);
 
+  const soundTriggers = useSoundTriggers({
+    snapEnabled: settings.soundTriggerSnap && !booting,
+    whistleEnabled: settings.soundTriggerWhistle && !booting,
+    sensitivity: settings.soundTriggerSensitivity,
+    cooldownMs: settings.soundTriggerCooldownMs,
+    deviceId: settings.soundTriggerDeviceId,
+    paused: booting || voice.listening || voice.speaking,
+    onTrigger: (detection) => {
+      const fingerSnapDetected = detection.kind === "snap";
+      const mouthWhistleDetected = detection.kind === "whistle";
+      if (fingerSnapDetected || mouthWhistleDetected) {
+        getDesktopBridge()?.focusMain?.();
+        toast.success(
+          fingerSnapDetected
+            ? "Finger snap detected — J.A.R.V.I.S. ready"
+            : `Mouth whistle detected (${detection.frequencyHz ?? ""} Hz) — J.A.R.V.I.S. ready`,
+        );
+      }
+    },
+  });
+
   // Sync Electron auto-launch, floating orb, and global voice hotkey listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -1868,6 +1891,17 @@ function Index() {
               }`}
             >
               <span>{subtitle}</span>
+              {soundTriggers.status === "listening" && (
+                <span className="text-cyan-300/90">
+                  · mic monitoring (
+                  {settings.soundTriggerSnap && settings.soundTriggerWhistle
+                    ? "snap / whistle"
+                    : settings.soundTriggerSnap
+                      ? "snap"
+                      : "whistle"}
+                  )
+                </span>
+              )}
               {convo && (
                 <span className="text-[color:var(--neon)]">
                   · conversation mode — keep talking
@@ -2152,6 +2186,8 @@ function Index() {
         pendingReminders={reminders.reminders.length}
         stats={stats}
         isDesktop={isDesktopApp}
+        soundTriggerStatus={soundTriggers.status}
+        soundTriggerPermission={soundTriggers.permission}
         onDeleteDay={(dayKey) => {
           setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
           toast.success("Session removed from conversation memory.");
