@@ -14,7 +14,7 @@ type Owner = { name: string; stop: () => void | Promise<void> };
 let current: Owner | null = null;
 let chain: Promise<void> = Promise.resolve();
 
-const HANDOFF_MS = 350;
+const HANDOFF_MS = 120;
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

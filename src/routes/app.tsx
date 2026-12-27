@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { AlarmClock, BellRing, Radio, Timer, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
@@ -10,7 +9,6 @@ import { type AiStats } from "@/components/Stats/StatsSidebar";
 import { SideDrawer } from "@/components/Hud/SideDrawer";
 import { ProactiveBar } from "@/components/Proactive/ProactiveBar";
 import { FocusTimerPill } from "@/components/Proactive/FocusTimerPill";
-import { FloatingPopout } from "@/components/Proactive/FloatingPopout";
 import { Orb } from "@/components/Orb/Orb";
 import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
@@ -37,7 +35,6 @@ import {
   unlockReminderAudio,
 } from "@/hooks/useReminders";
 import { useAuth } from "@/hooks/useAuth";
-import { useWakeWord } from "@/hooks/useWakeWord";
 import { useCloudSync } from "@/hooks/useCloudSync";
 import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { supabase } from "@/integrations/supabase/client";
@@ -65,22 +62,6 @@ import {
 import { parseCalendarCommand, formatWhen } from "@/services/calendar-command";
 import { createCalendarTask, listCalendarTasks } from "@/lib/calendar.functions";
 
-type GestureBridgeStatus = {
-  active?: boolean;
-  starting?: boolean;
-  permission?: string;
-  muted?: boolean;
-  error?: string | null;
-};
-
-type GestureBridgeEvent = {
-  action?: string;
-  label?: string;
-  speech?: string | null;
-  closed?: boolean;
-  window?: string;
-};
-
 type OllamaStatusResult = {
   running: boolean;
   installed: boolean;
@@ -104,17 +85,10 @@ type OllamaChatEvent = {
 
 type DesktopBridge = {
   isDesktop?: boolean;
-  setLiveMini?: (on: boolean) => void;
-  setPopout?: (on: boolean) => void;
   hideToTray?: () => void;
   openExternal?: (url: string) => void;
   setVoiceShortcut?: (accel: string) => void;
-  setPopoutOnExit?: (on: boolean) => void;
   setAutoLaunch?: (on: boolean) => void;
-  requestCameraPermission?: (force?: boolean) => Promise<boolean>;
-  setGestureEnabled?: (on: boolean) => Promise<GestureBridgeStatus>;
-  setGestureSpeech?: (on: boolean) => void;
-  getGestureStatus?: () => Promise<GestureBridgeStatus>;
   runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
   ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
   ollamaPullModel?: (opts?: {
@@ -133,23 +107,11 @@ type DesktopBridge = {
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
-  onPopoutChange?: (cb: (on: boolean) => void) => () => void;
-  onGestureStatus?: (cb: (status: GestureBridgeStatus) => void) => () => void;
-  onGestureEvent?: (cb: (event: GestureBridgeEvent) => void) => () => void;
-  onGestureSpeak?: (cb: (text: string) => void) => () => void;
 };
-
-type PipWindowApi = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
 
 function getDesktopBridge(): DesktopBridge | undefined {
   if (typeof window === "undefined") return undefined;
   return (window as unknown as { jarvisDesktop?: DesktopBridge }).jarvisDesktop;
-}
-
-function getPipApi(): PipWindowApi | undefined {
-  if (typeof window === "undefined") return undefined;
-  return (window as unknown as { documentPictureInPicture?: PipWindowApi })
-    .documentPictureInPicture;
 }
 
 function formatShortcutLabel(accel: string): string {
@@ -343,22 +305,8 @@ function Index() {
   const [chatMinimized, setChatMinimized] = useState(false);
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
-  const [desktopPopout, setDesktopPopout] = useState(false);
   const [isDesktopApp, setIsDesktopApp] = useState(false);
-  const [gestureStatus, setGestureStatus] = useState<GestureBridgeStatus>({
-    active: false,
-    starting: false,
-    permission: "ask",
-  });
-  const [lastGestureLabel, setLastGestureLabel] = useState<string | null>(null);
-  const [pipWindow, setPipWindow] = useState<Window | null>(null);
-  const pipRef = useRef<Window | null>(null);
   const lastSiteKeyRef = useRef<string | null>(null);
-  const [isPopupWindow] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("popout") === "1",
-  );
   const [greeting, setGreeting] = useState("Good Day");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [firedAlerts, setFiredAlerts] = useState<Reminder[]>([]);
@@ -533,7 +481,7 @@ function Index() {
           `• Pending Reminders & Timers: **${pendingCount}**`,
           `• Long-Term Memory: **${memory.facts.length} facts**`,
           isDesktopApp
-            ? `• Hand Gestures: **${gestureStatus.active ? "Active" : "Standby"}**`
+            ? "• Desktop Mode: **Active (Local Ollama + Whisper)**"
             : "• Edition: **Web / Mobile Workspace**",
         ].join("\n");
         push("assistant", reply);
@@ -597,7 +545,6 @@ function Index() {
       diagnostics.avgTtfb,
       diagnostics.fps,
       diagnostics.online,
-      gestureStatus.active,
       isDesktopApp,
       memory.facts.length,
       push,
@@ -805,7 +752,7 @@ function Index() {
         if (command.siteKey) {
           lastSiteKeyRef.current = command.siteKey;
         }
-        const opened = launch(command.url, pipRef.current?.opener ?? window);
+        const opened = launch(command.url, window);
         if (!opened) toast.info("Allow pop-ups for this site so I can launch pages instantly.");
         setLaunchTarget({
           label: command.label ?? "Portal",
@@ -1358,7 +1305,7 @@ function Index() {
   }, [initialSettingsTab]);
 
   useEffect(() => {
-    if (!loaded || !ready || booting || isPopupWindow || desktopPopout) return;
+    if (!loaded || !ready || booting) return;
     if (initialSettingsTab === "providers") return;
     if (apiKeyGuideCheckedRef.current) return;
     apiKeyGuideCheckedRef.current = true;
@@ -1373,36 +1320,14 @@ function Index() {
     return () => clearTimeout(timer);
   }, [
     booting,
-    desktopPopout,
     hasPersonalApiKey,
     initialSettingsTab,
-    isPopupWindow,
+    isDesktopApp,
     loaded,
     ready,
     scopeKey,
+    settings.aiMode,
   ]);
-
-  // Voice activation: always-on wake word ("Hey Jarvis") + finger-snap activation.
-  const wake = useWakeWord({
-    enabled: settings.wakeWord && !booting && !convo,
-    snapEnabled: true,
-    phrase: settings.wakePhrase,
-    lang: settings.micLang,
-    paused: booting || busy || convo || voice.listening || voice.speaking || settingsOpen,
-    onError: (m) => toast.error(m),
-    onWake: (command) => {
-      missedRef.current = 0;
-      if (command) {
-        toast.success(`Wake word detected — ${command}`);
-        submitRef.current(command);
-        setConvo(true);
-        return;
-      }
-      toast.success("Listening — conversation mode on");
-      say(settings.wakeResponse || "Yes, sir?");
-      setConvo(true);
-    },
-  });
 
   const analyzeClipboard = useCallback(
     async (mode: "explain" | "summarize" | "remember") => {
@@ -1453,127 +1378,19 @@ function Index() {
     bridge?.setVoiceShortcut?.(settings.voiceShortcut);
   }, [settings.voiceShortcut]);
 
-  // Sync Electron close-to-popout, auto-launch, gesture camera, and desktop IPC listeners.
+  // Sync Electron auto-launch and global voice hotkey listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
     setIsDesktopApp(Boolean(bridge.isDesktop));
-    bridge.setPopoutOnExit?.(settings.popoutOnExit);
     bridge.setAutoLaunch?.(settings.launchOnBoot);
-    bridge.setGestureSpeech?.(settings.gestureSpeech);
-    void bridge.getGestureStatus?.().then((s) => {
-      if (s) setGestureStatus(s);
-    });
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
-    const unsubPopout = bridge.onPopoutChange?.((on) => setDesktopPopout(Boolean(on)));
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
-    const unsubGestureStatus = bridge.onGestureStatus?.((s) => {
-      setGestureStatus(s);
-      if (s.error) toast.error(s.error);
-    });
-    const unsubGestureEvent = bridge.onGestureEvent?.((ev) => {
-      if (ev.label || ev.action) {
-        setLastGestureLabel(ev.label || ev.action || null);
-      }
-      if (ev.action === "close_window" && ev.window) {
-        toast.info(ev.closed ? `Closed window: ${ev.window}` : `Close skipped: ${ev.window}`);
-      } else if (ev.action === "media_play_pause") {
-        toast.info("Gesture: Media Play / Pause");
-      }
-    });
-    const unsubGestureSpeak = bridge.onGestureSpeak?.((text) => {
-      if (text) speakRef.current(text);
-    });
     return () => {
       unsubVoice?.();
-      unsubPopout?.();
       unsubAuto?.();
-      unsubGestureStatus?.();
-      unsubGestureEvent?.();
-      unsubGestureSpeak?.();
     };
-  }, [settings.popoutOnExit, settings.launchOnBoot, settings.gestureSpeech, setNow]);
-
-  const toggleGestureVision = useCallback(async () => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.setGestureEnabled) {
-      toast.info("Hand-gesture camera control runs inside the J.A.R.V.I.S. desktop app.");
-      return;
-    }
-    const targetOn = !(gestureStatus.active || gestureStatus.starting);
-    const next = await bridge.setGestureEnabled(targetOn);
-    setGestureStatus(next);
-    if (next.error) {
-      toast.error(next.error);
-    } else if (targetOn) {
-      toast.success("Hand-gesture camera starting in background mode.");
-    } else {
-      toast.info("Hand-gesture camera stopped.");
-    }
-  }, [gestureStatus.active, gestureStatus.starting]);
-
-  const openPopout = useCallback(async () => {
-    const bridge = getDesktopBridge();
-    if (bridge?.setPopout) {
-      bridge.setPopout(!desktopPopout);
-      return;
-    }
-    if (pipRef.current) {
-      pipRef.current.close();
-      pipRef.current = null;
-      setPipWindow(null);
-      return;
-    }
-    const pip = getPipApi();
-    if (pip) {
-      try {
-        const w = await pip.requestWindow({ width: 292, height: 428 });
-        for (const sheet of Array.from(document.styleSheets)) {
-          try {
-            const css = Array.from(sheet.cssRules)
-              .map((r) => r.cssText)
-              .join("\n");
-            const s = w.document.createElement("style");
-            s.textContent = css;
-            w.document.head.appendChild(s);
-          } catch {
-            if (sheet.href) {
-              const l = w.document.createElement("link");
-              l.rel = "stylesheet";
-              l.href = sheet.href;
-              w.document.head.appendChild(l);
-            }
-          }
-        }
-        w.document.documentElement.className = document.documentElement.className;
-        w.document.documentElement.style.cssText = document.documentElement.style.cssText;
-        w.document.body.style.margin = "0";
-        const onPipKey = (ev: KeyboardEvent) => {
-          if (matchesShortcut(ev, settings.voiceShortcut)) {
-            ev.preventDefault();
-            shortcutVoiceRef.current();
-          }
-        };
-        w.addEventListener("keydown", onPipKey);
-        w.addEventListener("pagehide", () => {
-          w.removeEventListener("keydown", onPipKey);
-          pipRef.current = null;
-          setPipWindow(null);
-        });
-        pipRef.current = w;
-        setPipWindow(w);
-        return;
-      } catch {
-        /* fallback to popup */
-      }
-    }
-    const popup = window.open(
-      `${window.location.pathname}?popout=1`,
-      "jarvis-popout",
-      "width=310,height=450,popup=yes",
-    );
-    if (!popup) toast.info("Allow pop-ups to float Jarvis outside this tab.");
-  }, [desktopPopout, settings.voiceShortcut]);
+  }, [settings.launchOnBoot, setNow]);
 
   // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {
@@ -1654,7 +1471,7 @@ function Index() {
       // settled when the veil cross-fades out — no second pop-in.
       style={{ animation: "rise-in 1.1s ease-out both" }}
     >
-      {booting && !isPopupWindow && !desktopPopout && <BootScreen onDone={onBootDone} />}
+      {booting && <BootScreen onDone={onBootDone} />}
       <LiveMode
         open={liveOpen}
         onOpen={() => setLiveOpen(true)}
@@ -1681,81 +1498,6 @@ function Index() {
       />
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
-      {(desktopPopout || isPopupWindow) && (
-        <div className="fixed inset-0 z-[90]">
-          <FloatingPopout
-            orbState={orbState}
-            hue={settings.orbHue}
-            level={voice.level}
-            listening={voice.listening}
-            busy={busy}
-            lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
-            shortcutLabel={formatShortcutLabel(settings.voiceShortcut)}
-            isDesktop={Boolean(getDesktopBridge()?.isDesktop)}
-            onToggleMic={activateShortcutVoice}
-            onSendCommand={(cmd) => void submit(cmd)}
-            onLaunchSite={(label, url) => {
-              const opened = launch(url);
-              if (!opened) toast.info("Allow pop-ups so Jarvis can open tabs.");
-              push("assistant", `Opening ${label}.`);
-            }}
-            onExpand={() => {
-              if (isPopupWindow) {
-                window.opener?.focus();
-                window.close();
-                return;
-              }
-              getDesktopBridge()?.setPopout?.(false);
-              setDesktopPopout(false);
-            }}
-            onClosePopout={() => {
-              if (isPopupWindow) {
-                window.close();
-                return;
-              }
-              getDesktopBridge()?.hideToTray?.();
-            }}
-          />
-        </div>
-      )}
-
-      {pipWindow &&
-        createPortal(
-          <FloatingPopout
-            orbState={orbState}
-            hue={settings.orbHue}
-            level={voice.level}
-            listening={voice.listening}
-            busy={busy}
-            lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
-            shortcutLabel={formatShortcutLabel(settings.voiceShortcut)}
-            isDesktop={false}
-            onToggleMic={activateShortcutVoice}
-            onSendCommand={(cmd) => void submit(cmd)}
-            onLaunchSite={(label, url) => {
-              const opened = launch(url, pipWindow.opener ?? window);
-              if (!opened) toast.info("Allow pop-ups so Jarvis can open tabs.");
-              push("assistant", `Opening ${label}.`);
-            }}
-            onExpand={() => {
-              try {
-                pipWindow.opener?.focus();
-              } catch {
-                /* ignore */
-              }
-              pipRef.current?.close();
-              pipRef.current = null;
-              setPipWindow(null);
-            }}
-            onClosePopout={() => {
-              pipRef.current?.close();
-              pipRef.current = null;
-              setPipWindow(null);
-            }}
-          />,
-          pipWindow.document.body,
-        )}
-
       <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-2.5 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:px-6">
         <Header
           assistantName={settings.assistantName}
@@ -1766,8 +1508,6 @@ function Index() {
           onOpenLeftDrawer={() => setLeftDrawerOpen(true)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           isDesktop={isDesktopApp}
-          gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
-          onToggleGesture={() => void toggleGestureVision()}
           signedIn={signedIn}
           accountLabel={signedIn ? (user?.email ?? undefined) : operatorProfiles.activeProfile.name}
           onSignIn={() => setAuthOpen(true)}
@@ -1949,24 +1689,9 @@ function Index() {
               }`}
             >
               <span>{subtitle}</span>
-              {settings.wakeWord && (
-                <span
-                  className={
-                    convo || wake.heard
-                      ? "text-[color:var(--neon)]"
-                      : wake.armed
-                        ? "text-foreground/80"
-                        : "text-muted-foreground/60"
-                  }
-                >
-                  ·{" "}
-                  {convo
-                    ? "conversation mode — keep talking"
-                    : wake.heard
-                      ? "wake word detected"
-                      : wake.armed
-                        ? `Say “Hey ${settings.wakePhrase}”`
-                        : "wake word standby"}
+              {convo && (
+                <span className="text-[color:var(--neon)]">
+                  · conversation mode — keep talking
                 </span>
               )}
             </p>
@@ -2176,7 +1901,6 @@ function Index() {
         open={commandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
         isDesktop={isDesktopApp}
-        gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
         facts={memory.facts}
         onRunProtocol={(id) => void executeProtocol(id)}
         onOpenSettingsTab={(tab) => {
@@ -2185,7 +1909,6 @@ function Index() {
         }}
         onNewThread={() => createThread()}
         onToggleLive={() => setLiveOpen((v) => !v)}
-        onToggleGesture={() => void toggleGestureVision()}
         onToggleMic={activateShortcutVoice}
         onAnalyzeClipboard={(mode) => void analyzeClipboard(mode)}
       />
@@ -2230,17 +1953,6 @@ function Index() {
         pendingReminders={reminders.reminders.length}
         stats={stats}
         isDesktop={isDesktopApp}
-        gestureActive={Boolean(gestureStatus.active || gestureStatus.starting)}
-        gesturePermission={gestureStatus.permission ?? "ask"}
-        lastGestureLabel={lastGestureLabel}
-        onToggleGesture={() => void toggleGestureVision()}
-        onRequestCameraPermission={() => {
-          void getDesktopBridge()
-            ?.requestCameraPermission?.(true)
-            .then((ok) => {
-              toast.info(ok ? "Camera permission granted." : "Camera permission denied.");
-            });
-        }}
         onDeleteDay={(dayKey) => {
           setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
           toast.success("Session removed from conversation memory.");

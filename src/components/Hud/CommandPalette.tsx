@@ -5,7 +5,6 @@ import {
   ClipboardPaste,
   Code2,
   Eye,
-  Hand,
   Mic,
   Moon,
   Plus,
@@ -32,13 +31,11 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isDesktop: boolean;
-  gestureActive: boolean;
   facts: Fact[];
   onRunProtocol: (id: ProtocolId) => void;
   onOpenSettingsTab: (tab: string) => void;
   onNewThread: () => void;
   onToggleLive: () => void;
-  onToggleGesture: () => void;
   onToggleMic: () => void;
   onAnalyzeClipboard: (mode: "explain" | "summarize" | "remember") => void;
 };
@@ -55,13 +52,11 @@ export function CommandPalette({
   open,
   onOpenChange,
   isDesktop,
-  gestureActive,
   facts,
   onRunProtocol,
   onOpenSettingsTab,
   onNewThread,
   onToggleLive,
-  onToggleGesture,
   onToggleMic,
   onAnalyzeClipboard,
 }: Props) {
@@ -148,28 +143,11 @@ export function CommandPalette({
             <Mic />
             <span>Toggle Voice Microphone</span>
           </CommandItem>
-          {isDesktop && (
-            <CommandItem
-              value="camera hand gestures toggle"
-              onSelect={() => runAndClose(onToggleGesture)}
-            >
-              <Hand />
-              <span>{gestureActive ? "Disable" : "Enable"} Camera Hand Gestures</span>
-            </CommandItem>
-          )}
         </CommandGroup>
 
         <CommandSeparator />
 
-        <CommandGroup heading="Settings & Simulators">
-          <CommandItem
-            value="hand gestures simulator settings"
-            onSelect={() => runAndClose(() => onOpenSettingsTab("gestures"))}
-          >
-            <Hand className="text-[color:var(--neon)]" />
-            <span>Hand Gestures &amp; Interactive Simulator</span>
-            <CommandShortcut>Settings</CommandShortcut>
-          </CommandItem>
+        <CommandGroup heading="Settings">
           <CommandItem
             value="ai keys ollama providers settings"
             onSelect={() => runAndClose(() => onOpenSettingsTab("providers"))}

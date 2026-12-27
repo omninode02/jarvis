@@ -6,7 +6,6 @@ import { Slider } from "@/components/ui/slider";
 import {
   Play,
   Check,
-  Hand,
   Palette,
   Pencil,
   Mic,
@@ -27,7 +26,6 @@ import {
 import { MicCalibration } from "./MicCalibration";
 import { MemoryTab } from "./MemoryTab";
 import { ProvidersTab } from "./ProvidersTab";
-import { GestureSimulatorTab } from "./GestureSimulatorTab";
 import { HistoryBrowser } from "@/components/Chat/HistoryBrowser";
 import { DiagnosticsPanel } from "@/components/Diagnostics/DiagnosticsPanel";
 import { StatsSidebar, type AiStats } from "@/components/Stats/StatsSidebar";
@@ -64,11 +62,6 @@ type Props = {
   pendingReminders: number;
   stats: AiStats;
   isDesktop?: boolean | undefined;
-  gestureActive?: boolean | undefined;
-  gesturePermission?: string | undefined;
-  onToggleGesture?: (() => void) | undefined;
-  onRequestCameraPermission?: (() => void) | undefined;
-  lastGestureLabel?: string | null | undefined;
   initialTab?: string | undefined;
   onOpenApiKeyGuide?: (() => void) | undefined;
 };
@@ -116,11 +109,6 @@ export function SettingsPanel({
   pendingReminders,
   stats,
   isDesktop = false,
-  gestureActive = false,
-  gesturePermission = "ask",
-  onToggleGesture,
-  onRequestCameraPermission,
-  lastGestureLabel,
   initialTab,
   onOpenApiKeyGuide,
 }: Props) {
@@ -172,9 +160,6 @@ export function SettingsPanel({
               <TabsTrigger value="voice" className={navTriggerCls}>
                 <Mic className="size-3.5 text-[color:var(--neon)]" /> Voice
               </TabsTrigger>
-              <TabsTrigger value="gestures" className={navTriggerCls}>
-                <Hand className="size-3.5 text-[color:var(--neon)]" /> Hand Gestures
-              </TabsTrigger>
               <TabsTrigger value="memory" className={navTriggerCls}>
                 <BrainCircuit className="size-3.5 text-[color:var(--neon)]" /> Memory
               </TabsTrigger>
@@ -196,20 +181,6 @@ export function SettingsPanel({
           {/* Right scrollable pane + sticky action bar */}
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-              <TabsContent value="gestures" className="mt-0">
-                <GestureSimulatorTab
-                  isDesktop={isDesktop}
-                  gestureActive={gestureActive}
-                  gesturePermission={gesturePermission}
-                  gestureSpeech={settings.gestureSpeech}
-                  onToggleGesture={onToggleGesture}
-                  onToggleGestureSpeech={(v) => update("gestureSpeech", v)}
-                  onRequestCameraPermission={onRequestCameraPermission}
-                  lastGestureLabel={lastGestureLabel}
-                  onCloseDialog={() => onOpenChange(false)}
-                />
-              </TabsContent>
-
               <TabsContent value="diagnostics" className="mt-0 space-y-4">
                 <DiagnosticsPanel
                   diag={diagnostics}
@@ -426,20 +397,6 @@ export function SettingsPanel({
                     onCheckedChange={(v) => update("voiceOutput", v)}
                   />
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-border p-3">
-                  <div>
-                    <p className="text-sm">Voice Activation (Wake Word)</p>
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      Say “Hey {settings.wakePhrase}” to activate hands-free. Anything spoken after
-                      the wake phrase is sent as your command.
-                    </p>
-                  </div>
-                  <Switch
-                    aria-label="Voice activation wake word"
-                    checked={settings.wakeWord}
-                    onCheckedChange={(v) => update("wakeWord", v)}
-                  />
-                </div>
                 <Field label="Global Voice Shortcut Key">
                   <select
                     className={inputCls}
@@ -452,24 +409,9 @@ export function SettingsPanel({
                     <option value="Alt+Space">Alt + Space</option>
                   </select>
                   <p className="mt-1 text-[0.65rem] text-muted-foreground">
-                    Summons Jarvis & starts voice from any window (desktop app) or inside any tab /
-                    Pop-Out HUD.
+                    Summons Jarvis &amp; starts voice from any window (desktop app) or inside any tab.
                   </p>
                 </Field>
-                <div className="flex items-center justify-between rounded-xl border border-border p-3">
-                  <div>
-                    <p className="text-sm">Pop Out Over Other Windows on Exit</p>
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      In the desktop app, closing the main window pops out a floating Jarvis orb
-                      over all windows instead of quitting.
-                    </p>
-                  </div>
-                  <Switch
-                    aria-label="Pop out on exit"
-                    checked={settings.popoutOnExit}
-                    onCheckedChange={(v) => update("popoutOnExit", v)}
-                  />
-                </div>
                 <div className="flex items-center justify-between rounded-xl border border-border p-3">
                   <div>
                     <p className="text-sm">Launch Jarvis on Windows Startup</p>
@@ -484,25 +426,6 @@ export function SettingsPanel({
                     onCheckedChange={(v) => update("launchOnBoot", v)}
                   />
                 </div>
-                <Field label="Wake Phrase">
-                  <input
-                    className={inputCls}
-                    value={settings.wakePhrase}
-                    onChange={(e) => update("wakePhrase", e.target.value)}
-                    placeholder="Jarvis"
-                  />
-                </Field>
-                <Field label="Wake Response">
-                  <input
-                    className={inputCls}
-                    value={settings.wakeResponse}
-                    onChange={(e) => update("wakeResponse", e.target.value)}
-                    placeholder="Yes, sir?"
-                  />
-                  <p className="mt-1 text-[0.65rem] text-muted-foreground">
-                    Spoken aloud when you say the wake phrase without a command.
-                  </p>
-                </Field>
                 <div className="flex items-center justify-between rounded-xl border border-border p-3">
                   <div>
                     <p className="text-sm">Startup Sound</p>
@@ -515,22 +438,6 @@ export function SettingsPanel({
                     checked={settings.startupSound}
                     onCheckedChange={(v) => update("startupSound", v)}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white/[0.02] p-3.5">
-                  <div>
-                    <p className="text-sm font-medium">Hand Gestures &amp; Simulator</p>
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      Camera tracking, interactive posture simulator, and Python self-test now live in
-                      their own dedicated tab.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("gestures")}
-                    className="shrink-0 rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400/20"
-                  >
-                    Open Hand Gestures
-                  </button>
                 </div>
                 <div className="space-y-2 rounded-xl border border-border bg-white/[0.02] p-3.5">
                   <div className="flex items-center justify-between gap-3">
