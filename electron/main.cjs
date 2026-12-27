@@ -25,6 +25,15 @@ const {
   closeBrowserSession,
 } = require("./browser-automation.cjs");
 const {
+  isOrbEnabled,
+  createFloatingOrb,
+  destroyFloatingOrb,
+  setFloatingOrbEnabled,
+  moveFloatingOrbBy,
+  persistFloatingOrbPosition,
+  showOrbContextMenu,
+} = require("./floating-orb.cjs");
+const {
   checkOllamaStatus,
   startOllamaService,
   pullOllamaModel,
@@ -344,6 +353,28 @@ function openJarvisWindow() {
   mainWin.focus();
 }
 
+function openSettingsWindow() {
+  openJarvisWindow();
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("open-settings");
+  }
+}
+
+function exitJarvisApp() {
+  isQuitting = true;
+  destroyFloatingOrb();
+  closeBrowserSession();
+  stopWhisperWorker();
+  app.quit();
+}
+
+function broadcastFloatingOrb(enabled) {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send("floating-orb-changed", Boolean(enabled));
+  }
+  rebuildTrayMenu();
+}
+
 function triggerGlobalVoice() {
   openJarvisWindow();
   mainWin.webContents.send("hotkey-voice");
@@ -381,20 +412,23 @@ function registerVoiceShortcut(accel) {
 
 function rebuildTrayMenu() {
   if (!tray) return;
+  const orbOn = isOrbEnabled(app);
   const menu = Menu.buildFromTemplate([
+    { label: "Open J.A.R.V.I.S.", click: () => openJarvisWindow() },
     { label: "Voice Activate (" + activeShortcut + ")", click: () => triggerGlobalVoice() },
+    { type: "separator" },
     {
-      label: "Show J.A.R.V.I.S.",
-      click: () => {
-        if (!mainWin || mainWin.isDestroyed()) createWindow();
-        else {
-          if (mainWin.isMinimized()) mainWin.restore();
-          mainWin.show();
-          mainWin.focus();
-        }
+      label: "Show Floating Orb",
+      type: "checkbox",
+      checked: orbOn,
+      click: (item) => {
+        setFloatingOrbEnabled(app, item.checked, broadcastFloatingOrb);
       },
     },
-    { type: "separator" },
+    {
+      label: "Settings",
+      click: () => openSettingsWindow(),
+    },
     {
       label: "Launch on Windows Startup",
       type: "checkbox",
@@ -403,11 +437,8 @@ function rebuildTrayMenu() {
     },
     { type: "separator" },
     {
-      label: "Quit J.A.R.V.I.S.",
-      click: () => {
-        isQuitting = true;
-        app.quit();
-      },
+      label: "Exit J.A.R.V.I.S.",
+      click: () => exitJarvisApp(),
     },
   ]);
   tray.setContextMenu(menu);
@@ -450,17 +481,25 @@ function createWindow() {
   });
   mainWin = win;
 
-  win.on("close", () => {
-    isQuitting = true;
+  win.on("close", (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      win.hide();
+      return;
+    }
+    destroyFloatingOrb();
+    closeBrowserSession();
     stopWhisperWorker();
-    app.quit();
   });
 
   win.on("closed", () => {
-    isQuitting = true;
-    stopWhisperWorker();
-    app.quit();
     if (mainWin === win) mainWin = null;
+    if (isQuitting) {
+      destroyFloatingOrb();
+      closeBrowserSession();
+      stopWhisperWorker();
+      app.quit();
+    }
   });
 
   // Allow microphone and notifications seamlessly.
@@ -507,10 +546,23 @@ ipcMain.on("focus-main", () => {
 ipcMain.on("hide-to-tray", () => {
   if (mainWin && !mainWin.isDestroyed()) mainWin.hide();
 });
-ipcMain.on("quit-app", () => {
-  isQuitting = true;
-  app.quit();
-});
+ipcMain.on("quit-app", () => exitJarvisApp());
+ipcMain.on("orb-open-main", () => openJarvisWindow());
+ipcMain.on("orb-move-by", (_e, dx, dy) => moveFloatingOrbBy(dx, dy));
+ipcMain.on("orb-drag-end", () => persistFloatingOrbPosition(app));
+ipcMain.on("orb-context-menu", () =>
+  showOrbContextMenu(app, {
+    openMain: () => openJarvisWindow(),
+    startVoice: () => triggerGlobalVoice(),
+    openSettings: () => openSettingsWindow(),
+    exitApp: () => exitJarvisApp(),
+    onOrbStateChange: broadcastFloatingOrb,
+  }),
+);
+ipcMain.on("set-floating-orb", (_e, on) =>
+  setFloatingOrbEnabled(app, Boolean(on), broadcastFloatingOrb),
+);
+ipcMain.handle("get-floating-orb", () => isOrbEnabled(app));
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
 ipcMain.on("show-notification", (_e, payload) => {
   showDesktopAlert(payload?.title, payload?.body, { focusWindow: Boolean(payload?.focusWindow) });
@@ -556,6 +608,7 @@ ipcMain.handle("browser-status", () => getBrowserStatus());
 app.whenReady().then(() => {
   createWindow();
   createTray();
+  createFloatingOrb(app, broadcastFloatingOrb);
   registerVoiceShortcut(activeShortcut);
   void warmupOllama();
   setTimeout(() => void ensureWhisperWorker(), 1500);
@@ -567,19 +620,20 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  destroyFloatingOrb();
   closeBrowserSession();
   stopWhisperWorker();
 });
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  destroyFloatingOrb();
   closeBrowserSession();
   stopWhisperWorker();
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    isQuitting = true;
+  if (isQuitting && process.platform !== "darwin") {
     app.quit();
   }
 });

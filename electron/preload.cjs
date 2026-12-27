@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
       focusWindow: Boolean(opts && opts.focusWindow),
     }),
   setVoiceShortcut: (accel) => ipcRenderer.send("set-voice-shortcut", String(accel || "")),
+  setFloatingOrb: (on) => ipcRenderer.send("set-floating-orb", !!on),
+  getFloatingOrb: () => ipcRenderer.invoke("get-floating-orb"),
   setAutoLaunch: (on) => ipcRenderer.send("set-auto-launch", !!on),
   getAutoLaunch: () => ipcRenderer.invoke("get-auto-launch"),
   runLocalAction: (payload) => ipcRenderer.invoke("run-local-action", payload),
@@ -38,5 +40,7 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   onOllamaChatEvent: (cb) => listen("ollama-chat-event", cb),
   onOllamaPullProgress: (cb) => listen("ollama-pull-progress", cb),
   onAutoLaunchChange: (cb) => listen("auto-launch-changed", cb),
+  onFloatingOrbChange: (cb) => listen("floating-orb-changed", cb),
+  onOpenSettings: (cb) => listen("open-settings", cb),
   onHotkeyVoice: (cb) => listen("hotkey-voice", cb),
 });

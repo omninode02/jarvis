@@ -100,6 +100,8 @@ type DesktopBridge = {
   hideToTray?: () => void;
   openExternal?: (url: string) => void;
   setVoiceShortcut?: (accel: string) => void;
+  setFloatingOrb?: (on: boolean) => void;
+  getFloatingOrb?: () => Promise<boolean>;
   setAutoLaunch?: (on: boolean) => void;
   runLocalAction?: (payload: LocalControlPayload) => Promise<LocalControlActionResult>;
   ollamaStatus?: (opts?: { baseUrl?: string; model?: string }) => Promise<OllamaStatusResult>;
@@ -124,6 +126,8 @@ type DesktopBridge = {
   cancelBrowserTask?: () => Promise<{ ok: boolean }>;
   confirmBrowserAction?: (payload: { taskId: string; approved: boolean }) => Promise<{ ok: boolean }>;
   onBrowserAutomationEvent?: (cb: (event: BrowserAutomationProgress) => void) => () => void;
+  onFloatingOrbChange?: (cb: (on: boolean) => void) => () => void;
+  onOpenSettings?: (cb: () => void) => () => void;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
@@ -1543,21 +1547,29 @@ function Index() {
     bridge?.setVoiceShortcut?.(settings.voiceShortcut);
   }, [settings.voiceShortcut]);
 
-  // Sync Electron auto-launch and global voice hotkey listeners.
+  // Sync Electron auto-launch, floating orb, and global voice hotkey listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
     if (!bridge) return;
     setIsDesktopApp(Boolean(bridge.isDesktop));
     bridge.setAutoLaunch?.(settings.launchOnBoot);
+    bridge.setFloatingOrb?.(settings.floatingOrb);
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
+    const unsubOrb = bridge.onFloatingOrbChange?.((on) => setNow("floatingOrb", Boolean(on)));
+    const unsubSettings = bridge.onOpenSettings?.(() => {
+      setSettingsTab("edit");
+      setSettingsOpen(true);
+    });
     const unsubBrowser = bridge.onBrowserAutomationEvent?.((evt) => setBrowserTask(evt));
     return () => {
       unsubVoice?.();
       unsubAuto?.();
+      unsubOrb?.();
+      unsubSettings?.();
       unsubBrowser?.();
     };
-  }, [settings.launchOnBoot, setNow]);
+  }, [settings.floatingOrb, settings.launchOnBoot, setNow]);
 
   // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {

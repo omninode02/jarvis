@@ -414,6 +414,20 @@ export function SettingsPanel({
                 </Field>
                 <div className="flex items-center justify-between rounded-xl border border-border p-3">
                   <div>
+                    <p className="text-sm">Floating Desktop Orb</p>
+                    <p className="text-[0.65rem] text-muted-foreground">
+                      Shows a compact blue glowing orb above all Windows apps so you can click to
+                      open J.A.R.V.I.S. anytime.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="Floating desktop orb"
+                    checked={settings.floatingOrb}
+                    onCheckedChange={(v) => update("floatingOrb", v)}
+                  />
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                  <div>
                     <p className="text-sm">Launch Jarvis on Windows Startup</p>
                     <p className="text-[0.65rem] text-muted-foreground">
                       Starts the desktop app quietly in the system tray at Windows sign-in, ready

@@ -51,6 +51,8 @@ export type AssistantSettings = {
   voiceShortcut: string;
   /** Pop out into floating overlay over other apps when closing the desktop window. */
   popoutOnExit: boolean;
+  /** Show the always-on-top floating desktop orb in the Windows desktop app. */
+  floatingOrb: boolean;
   /** Start Jarvis silently in the system tray when Windows boots (Desktop app). */
   launchOnBoot: boolean;
   /** Speak detected camera hand gestures aloud via Python background TTS. */
@@ -161,6 +163,7 @@ const DEFAULTS: AssistantSettings = {
   searchApiKey: "",
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: false,
+  floatingOrb: true,
   launchOnBoot: false,
   gestureSpeech: true,
 };
