@@ -52,9 +52,14 @@ function resolveInitialSession(): Promise<{ session: Session | null; error: stri
     initSessionPromise = (async () => {
       const urlErr = readAuthErrorFromUrl();
       try {
-        // supabase-js (detectSessionInUrl: true) automatically exchanges ?code= or #access_token=
-        // inside getSession() / _initialize(), avoiding double PKCE exchange races.
-        const { data, error } = await supabase.auth.getSession();
+        // Race getSession() against a 2.5s timeout so offline/NavigatorLock issues never hang startup.
+        const result = await Promise.race([
+          supabase.auth.getSession(),
+          new Promise<{ data: { session: null }; error: null }>((resolve) =>
+            setTimeout(() => resolve({ data: { session: null }, error: null }), 2500),
+          ),
+        ]);
+        const { data, error } = result;
         stripAuthCodeFromUrl();
         if (data.session) {
           return { session: data.session, error: null };
@@ -93,8 +98,13 @@ export function useAuth() {
       if (next?.user) setAuthError(null);
     });
 
+    const fallbackTimer = setTimeout(() => {
+      if (mounted) setReady(true);
+    }, 1500);
+
     void resolveInitialSession().then(({ session: initialSession, error }) => {
       if (!mounted) return;
+      clearTimeout(fallbackTimer);
       setSession(initialSession);
       setUser(initialSession?.user ?? null);
       if (error && !initialSession) setAuthError(error);
@@ -103,6 +113,7 @@ export function useAuth() {
 
     return () => {
       mounted = false;
+      clearTimeout(fallbackTimer);
       sub.subscription.unsubscribe();
     };
   }, []);
