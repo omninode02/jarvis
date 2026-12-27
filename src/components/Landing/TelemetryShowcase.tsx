@@ -45,20 +45,20 @@ const DEFAULT_VOICE_TAB: {
   telemetry: { label: string; value: string; accent: "cyan" | "gold" }[];
 } = {
   id: "live-relay",
-  label: "Live Voice Relay",
-  tag: "WS // /api/live",
-  title: "Full-Duplex WebSocket Voice & Wake Word",
+  label: "Local Whisper + Live",
+  tag: "STT // WHISPER + RELAY",
+  title: "Offline Local Whisper STT & Live Voice Mode",
   summary:
-    "Speak naturally with configurable wake-word activation, push-to-talk or continuous capture, audio-level visualization, and server-relayed Gemini Realtime streaming.",
+    "Speak naturally with 100% offline Local Whisper transcription on desktop (zero API credits), push-to-talk or continuous capture, and a state-adaptive 3D neural orb.",
   bullets: [
-    "Server-side key relay keeps upstream API credentials hidden from clients",
-    "Strict WebSocket upgrade and same-origin guard prevent forged relay access",
-    "Barge-in voice interruption plus browser & fallback neural TTS synthesis",
+    "Offline faster-whisper sidecar runs locally with zero external API keys required",
+    "Instant global hotkey (Ctrl+Shift+J) summons J.A.R.V.I.S. from any Windows app",
+    "Distinct 3D orb animations for Standby, Listening, Processing, and Speaking",
   ],
   telemetry: [
-    { label: "Transport", value: "WSS /api/live", accent: "cyan" },
-    { label: "Wake Engine", value: "Hey Jarvis + VAD", accent: "gold" },
-    { label: "Edge Limit", value: "10 req / 60s", accent: "cyan" },
+    { label: "Desktop STT", value: "Local Whisper", accent: "cyan" },
+    { label: "Hotkey", value: "Ctrl+Shift+J", accent: "gold" },
+    { label: "API Credits", value: "0 Credits Used", accent: "cyan" },
   ],
 };
 
@@ -127,9 +127,9 @@ const SYSTEM_CAPABILITIES = [
   {
     icon: PictureInPicture2,
     code: "SYS-04",
-    title: "10-Gesture Vision & Simulator",
+    title: "Windows OS & App Control",
     detail:
-      "Touchless Python MediaPipe cursor, Index+Pinky drag-and-drop, Open Palm launch, plus a dedicated Gesture Simulator tab in Settings.",
+      "Open VS Code, Terminal, folders, adjust volume/brightness, lock screen, or toggle media directly with zero LLM credits.",
   },
   {
     icon: Database,
@@ -147,7 +147,7 @@ const SYSTEM_CAPABILITIES = [
   },
 ];
 
-type CompanionMode = "tray" | "gestures";
+type CompanionMode = "tray" | "local";
 
 export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () => void }) {
   const [activeTab, setActiveTab] = useState<VoiceTabId>("live-relay");
@@ -380,12 +380,12 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
               id="desktop-heading"
               className="font-hud mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl"
             >
-              Take J.A.R.V.I.S. Native With Tray Popout, Global Hotkeys & Vision Gestures
+              Take J.A.R.V.I.S. Native With Global Hotkeys, Local Whisper &amp; OS Control
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-              Run the Windows desktop wrapper alongside your browser workflow: summon the mini Orb
-              over any app, toggle voice anywhere on the OS, or pair the Python MediaPipe camera
-              sidecar for touchless window and cursor control.
+              Run the streamlined Windows desktop app (v1.0.0) alongside your workflow: summon
+              J.A.R.V.I.S. from any app with Ctrl+Shift+J, transcribe speech 100% offline with Local
+              Whisper, and run local Ollama + Windows OS commands with zero API credits.
             </p>
 
             {/* Companion Mode Toggle */}
@@ -405,20 +405,20 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                 }`}
               >
                 <Keyboard className="size-3.5 text-cyan-300" aria-hidden="true" />
-                Tray Mini-Orb & Hotkeys
+                System Tray &amp; Hotkeys
               </button>
               <button
                 type="button"
-                aria-pressed={companionMode === "gestures"}
-                onClick={() => setCompanionMode("gestures")}
+                aria-pressed={companionMode === "local"}
+                onClick={() => setCompanionMode("local")}
                 className={`inline-flex min-h-[38px] items-center gap-2 rounded-md border px-3.5 py-2 font-mono text-xs uppercase transition ${
-                  companionMode === "gestures"
+                  companionMode === "local"
                     ? "border-amber-400 bg-amber-400/15 text-amber-100"
                     : "border-white/15 bg-white/[0.03] text-slate-300 hover:text-white"
                 }`}
               >
                 <Hand className="size-3.5 text-amber-300" aria-hidden="true" />
-                Python Camera Gestures
+                Offline AI &amp; OS Control
               </button>
             </div>
 
@@ -507,11 +507,10 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
                   <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
                     <div className="flex items-center gap-2 font-mono text-xs text-cyan-200">
                       <Layers className="size-4 text-amber-300" aria-hidden="true" />
-                      Floating Popout
+                      Clean Exit &amp; Tray
                     </div>
                     <p className="mt-1.5 text-xs text-slate-300">
-                      Collapses into an always-on-top mini Orb overlay instead of cluttering the
-                      taskbar.
+                      Terminates background Python workers cleanly on close with no lingering audio.
                     </p>
                   </div>
                   <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
@@ -538,39 +537,31 @@ export function TelemetryShowcase({ onDownloadStart }: { onDownloadStart?: () =>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-white/10 pb-3 font-mono text-xs">
-                  <span className="text-amber-300 uppercase">PYTHON VISION // MEDIAPIPE</span>
-                  <span className="text-cyan-300">VOICE READOUT ENABLED</span>
+                  <span className="text-amber-300 uppercase">LOCAL ENGINE // OLLAMA + WHISPER</span>
+                  <span className="text-cyan-300">ZERO API CREDITS</span>
                 </div>
                 <ul className="space-y-2.5 text-xs text-slate-200">
                   <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
-                    <span className="font-mono text-cyan-200">
-                      Index + Thumb Pinch Hold (0.85s)
-                    </span>
-                    <span className="font-mono text-amber-300">Close Focused Window</span>
+                    <span className="font-mono text-cyan-200">Local Ollama (llama3.2:1b)</span>
+                    <span className="font-mono text-amber-300">Pre-Warmed Chat</span>
                   </li>
                   <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
-                    <span className="font-mono text-cyan-200">Quick Pinch Tap</span>
-                    <span className="font-mono text-slate-300">Left Mouse Click</span>
+                    <span className="font-mono text-cyan-200">Offline Local Whisper STT</span>
+                    <span className="font-mono text-slate-300">Zero-Key Voice Input</span>
                   </li>
                   <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
-                    <span className="font-mono text-cyan-200">Index Only Move · Two Fingers</span>
-                    <span className="font-mono text-slate-300">Cursor · Vertical Scroll</span>
+                    <span className="font-mono text-cyan-200">Open Apps &amp; Local Files</span>
+                    <span className="font-mono text-slate-300">VS Code · Resume · Folders</span>
                   </li>
                   <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
-                    <span className="font-mono text-cyan-200">Index + Pinky Hold</span>
-                    <span className="font-mono text-amber-300">Select &amp; Move (Drag &amp; Drop)</span>
-                  </li>
-                  <li className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
-                    <span className="font-mono text-cyan-200">
-                      Open Palm Hold · Closed Fist Hold
-                    </span>
-                    <span className="font-mono text-slate-300">Open J.A.R.V.I.S. · Media Toggle</span>
+                    <span className="font-mono text-cyan-200">Display, Audio &amp; Media</span>
+                    <span className="font-mono text-amber-300">Volume · Brightness · Lock</span>
                   </li>
                 </ul>
                 <p className="flex items-center gap-2 font-mono text-[0.7rem] text-cyan-200">
                   <Volume2 className="size-3.5 text-amber-300" aria-hidden="true" />
-                  Dedicated camera approval dialog + spoken Windows SAPI confirmation on each
-                  gesture.
+                  Runs locally on your PC — cloud keys only needed if you use DeepResearch or
+                  CoderX.
                 </p>
               </div>
             )}

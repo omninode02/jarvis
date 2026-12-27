@@ -30,7 +30,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "A kinetic cyberpunk AI command OS by Indus Forge: real-time WebSocket voice, multi-provider LLM orchestration, synced cloud memory, and Windows desktop hand-gesture control.",
+          "A kinetic cyberpunk AI command OS by Indus Forge: pre-warmed local Ollama AI, offline Local Whisper voice, synced cloud memory, and Windows desktop OS control.",
       },
       {
         property: "og:title",
@@ -360,9 +360,9 @@ function LandingPage() {
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
-                J.A.R.V.I.S. AI OS unites pre-warmed local Ollama AI, low-latency voice &amp;
-                chained app commands, Stark Command Protocols (Ctrl+K), and Python webcam hand
-                gestures inside one synchronized desktop &amp; web HUD.
+                J.A.R.V.I.S. AI OS unites pre-warmed local Ollama AI, offline Local Whisper voice,
+                chained Windows app commands, and Stark Command Protocols (Ctrl+K) inside one
+                synchronized desktop &amp; web HUD.
               </p>
 
               {/* Primary CTA Cluster */}
