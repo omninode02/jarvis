@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { useOperatorProfiles } from "@/hooks/useOperatorProfiles";
 import { Orb } from "@/components/Orb/Orb";
 import { AuthCard } from "@/components/Auth/AuthCard";
 
@@ -53,6 +54,7 @@ function AuthPage() {
     void navigate({ to: "/app", replace: true });
   }, [navigate, next]);
   const { signedIn, ready, authError, clearAuthError } = useAuth();
+  const operatorProfiles = useOperatorProfiles();
 
   useEffect(() => {
     if (ready && signedIn) goBack();
@@ -68,6 +70,17 @@ function AuthPage() {
         <AuthCard
           redirectUrl={typeof window !== "undefined" ? returnTo() : "/app"}
           initialError={authError}
+          localProfiles={{
+            profiles: operatorProfiles.profiles,
+            activeId: operatorProfiles.activeProfile.id,
+            onSelect: (id) => {
+              operatorProfiles.switchProfile(id);
+              goBack();
+            },
+            onSignInAccount: (name, password) => operatorProfiles.signInAccount(name, password),
+            onCreateAccount: (name, password) => operatorProfiles.createAccount(name, password),
+            onDelete: (id) => operatorProfiles.deleteProfile(id),
+          }}
           onSuccess={() => {
             clearAuthError();
             goBack();

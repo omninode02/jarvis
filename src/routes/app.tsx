@@ -1867,18 +1867,25 @@ function Index() {
                       operatorProfiles.switchProfile(id);
                       const chosen = operatorProfiles.profiles.find((p) => p.id === id);
                       setAuthOpen(false);
-                      toast.success(`Switched to isolated profile: ${chosen?.name ?? "Operator"}`);
+                      toast.success(`Switched to isolated account: ${chosen?.name ?? "Operator"}`);
                     },
-                    onCreate: (name) => {
-                      const created = operatorProfiles.createProfile(name);
-                      if (created) {
-                        setAuthOpen(false);
-                        toast.success(`Created isolated profile: ${created.name}`);
+                    onSignInAccount: async (name, password) => {
+                      const res = await operatorProfiles.signInAccount(name, password);
+                      if (res.ok) {
+                        toast.success(`Signed in as ${res.profile.name}`);
                       }
+                      return res;
+                    },
+                    onCreateAccount: async (name, password) => {
+                      const res = await operatorProfiles.createAccount(name, password);
+                      if (res.ok) {
+                        toast.success(`Created private account: ${res.profile.name}`);
+                      }
+                      return res;
                     },
                     onDelete: (id) => {
                       operatorProfiles.deleteProfile(id);
-                      toast.info("Local profile and its history removed.");
+                      toast.info("Account and its local history removed.");
                     },
                   }
                 : undefined
