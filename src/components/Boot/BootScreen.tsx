@@ -22,7 +22,7 @@ type DesktopOllamaBridge = {
 };
 
 const FADE_MS = 520;
-const MIN_SPLASH_MS = 1100;
+const MIN_SPLASH_MS = 3800;
 
 export function BootScreen({ onDone, ollamaUrl, ollamaModel }: Props) {
   const [ollamaState, setOllamaState] = useState<CheckState>("checking");

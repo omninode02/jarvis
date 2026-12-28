@@ -1672,6 +1672,7 @@ function Index() {
     const unsubSessionReset = bridge.onSessionReset?.(() => {
       resetDiagnostics();
       setStats((s) => ({ ...s, responseMs: 0, voiceMs: 0, tokens: 0 }));
+      setBooting(true);
     });
     const updateTimer = setTimeout(() => {
       void bridge.checkForUpdates?.().then((res) => {
