@@ -1671,7 +1671,7 @@ function Index() {
     const unsubUpdater = bridge.onUpdaterProgress?.((prog) => setUpdateProgress(prog));
     const unsubSessionReset = bridge.onSessionReset?.(() => {
       resetDiagnostics();
-      setStats({ local: 0, cloud: 0, tokens: 0, voiceMs: 0 });
+      setStats((s) => ({ ...s, responseMs: 0, voiceMs: 0, tokens: 0 }));
     });
     const updateTimer = setTimeout(() => {
       void bridge.checkForUpdates?.().then((res) => {
