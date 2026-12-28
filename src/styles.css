@@ -921,3 +921,15 @@ dialog.jarvis-native-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+body.app-hidden *,
+body.app-hidden *::before,
+body.app-hidden *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}
+
+.perf-lite .backdrop-blur-md,
+.perf-lite .backdrop-blur-xl {
+  backdrop-filter: none !important;
+}

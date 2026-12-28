@@ -96,6 +96,27 @@ async function checkOllamaStatus(opts = {}) {
         }))
       : [];
     const modelAvailable = models.some((m) => matchesModel(m.name, model));
+    let runningModels = [];
+    try {
+      const psRes = await fetch(`${baseUrl}/api/ps`, {
+        method: "GET",
+        signal: AbortSignal.timeout(1500),
+      });
+      if (psRes.ok) {
+        const psJson = await psRes.json();
+        if (Array.isArray(psJson?.models)) {
+          runningModels = psJson.models.map((rm) => ({
+            name: String(rm?.name || ""),
+            sizeMb: typeof rm?.size === "number" ? Math.round(rm.size / (1024 * 1024)) : 0,
+            vramMb: typeof rm?.size_vram === "number" ? Math.round(rm.size_vram / (1024 * 1024)) : 0,
+            contextLength: typeof rm?.context_length === "number" ? rm.context_length : 2048,
+            expiresAt: rm?.expires_at ? String(rm.expires_at) : "",
+          }));
+        }
+      }
+    } catch {
+      /* ignore /api/ps errors */
+    }
     return {
       running: true,
       installed: true,
@@ -103,6 +124,7 @@ async function checkOllamaStatus(opts = {}) {
       model,
       modelAvailable,
       models,
+      runningModels,
     };
   } catch (err) {
     const installed = await checkOllamaInstalled();
@@ -213,6 +235,18 @@ async function streamOllamaChat(payload, sendEvent) {
     messages.push({ role, content: turn.content });
   }
 
+  // Abort any prior in-flight chat so two CPU inferences never contend on laptop cores.
+  for (const [prevId, prevCtrl] of activeChats.entries()) {
+    if (prevId !== requestId) {
+      try {
+        prevCtrl.abort();
+      } catch {
+        /* ignore */
+      }
+      activeChats.delete(prevId);
+    }
+  }
+
   const controller = new AbortController();
   activeChats.set(requestId, controller);
   const started = Date.now();
@@ -225,7 +259,7 @@ async function streamOllamaChat(payload, sendEvent) {
         model,
         messages,
         stream: true,
-        keep_alive: "60m",
+        keep_alive: typeof payload?.keepAlive === "string" ? payload.keepAlive : "10m",
         options: {
           temperature: typeof payload?.temperature === "number" ? payload.temperature : 0.6,
           repeat_penalty: 1.2,
@@ -400,12 +434,40 @@ async function warmupOllama(opts = {}) {
         model,
         messages: [],
         stream: false,
-        keep_alive: "30m",
+        keep_alive: "10m",
       }),
       signal: AbortSignal.timeout(5000),
     });
   } catch {
     /* ignore if Ollama is not running */
+  }
+}
+
+/**
+ * Unloads the configured Ollama model from RAM/VRAM immediately.
+ */
+async function unloadOllamaModel(opts = {}) {
+  const baseUrl = sanitizeBaseUrl(opts.baseUrl);
+  const model = sanitizeModel(opts.model);
+  try {
+    const res = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        messages: [],
+        stream: false,
+        keep_alive: 0,
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    return { ok: res.ok, model };
+  } catch (err) {
+    return {
+      ok: false,
+      model,
+      error: err instanceof Error ? err.message : "Failed to unload model.",
+    };
   }
 }
 
@@ -417,5 +479,6 @@ module.exports = {
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,
+  unloadOllamaModel,
   warmupOllama,
 };

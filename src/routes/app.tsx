@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, BellRing, Radio, Timer, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
@@ -253,6 +253,42 @@ function nextSentence(text: string, from: number) {
   const end = from + match.index + 1;
   const segment = speakableText(text.slice(from, end));
   return segment.length >= 12 ? { segment, end } : null;
+}
+
+class PanelErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[jarvis-ui] PanelErrorBoundary:", error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="panel flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <p className="font-mono text-xs tracking-wider text-destructive uppercase">
+            Console Panel Error
+          </p>
+          <p className="max-w-md text-xs text-muted-foreground">{this.state.error.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ error: null })}
+            className="rounded-lg border border-border bg-white/[0.05] px-3 py-1.5 text-xs text-foreground transition hover:border-white/25"
+          >
+            Recover Panel
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function Index() {
@@ -1696,6 +1732,18 @@ function Index() {
     endPush,
   ]);
 
+  useEffect(() => {
+    const syncVisibility = () => {
+      document.body.classList.toggle("app-hidden", document.hidden);
+    };
+    syncVisibility();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      document.body.classList.remove("app-hidden");
+    };
+  }, []);
+
   const onBootDone = useCallback(() => {
     setBooting(false);
     if (settings.startupSound) {
@@ -2045,7 +2093,8 @@ function Index() {
               chatMinimized ? "mt-auto justify-end xl:mt-0" : "flex-1"
             }`}
           >
-            <ChatPanel
+            <PanelErrorBoundary>
+              <ChatPanel
               messages={messages}
               input={input}
               setInput={setInput}
@@ -2087,6 +2136,7 @@ function Index() {
               speaking={voice.speaking}
               onRegenerate={regenerate}
             />
+            </PanelErrorBoundary>
             <p className="flex flex-wrap items-center justify-center gap-x-2 pt-2 text-[0.58rem] tracking-[0.18em] text-muted-foreground uppercase xl:hidden">
               <span>Created by</span>
               <span className="brand-mark text-[0.64rem]">Indus Forge</span>

@@ -21,7 +21,9 @@ export function LeftSidebar({ diag, facts, pending, stats, onQuickAction }: Prop
 
   useEffect(() => {
     setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 1000);
+    const t = setInterval(() => {
+      if (!document.hidden) setNow(new Date());
+    }, 1000);
     return () => clearInterval(t);
   }, []);
 

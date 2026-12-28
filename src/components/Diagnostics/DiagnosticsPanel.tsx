@@ -65,6 +65,26 @@ export function DiagnosticsPanel({ diag, facts, pending }: Props) {
           tone={errorRate > 20 ? "bad" : "ok"}
         />
         <Row label="Interface FPS" value={`${diag.fps}`} tone={diag.fps < 42 ? "warn" : "ok"} />
+        {typeof diag.cpuPercent === "number" && (
+          <Row
+            label="App CPU / RAM"
+            value={`${diag.cpuPercent}% · ${diag.memoryMb ?? 0} MB`}
+            tone={diag.cpuPercent > 50 ? "warn" : "ok"}
+          />
+        )}
+        {typeof diag.gpuActive === "boolean" && (
+          <Row
+            label="GPU / Workers"
+            value={`${diag.gpuActive ? "Active" : "Software"} · ${diag.whisperActive ? "Whisper On" : "Idle"}`}
+          />
+        )}
+        {typeof diag.ollamaRunning === "boolean" && (
+          <Row
+            label="Ollama Core"
+            value={diag.ollamaRunning ? `Online (${diag.ollamaModel || "local"})` : "Offline"}
+            tone={diag.ollamaRunning ? "ok" : "warn"}
+          />
+        )}
         <Row label="Long-term memory" value={`${facts} facts`} />
         <Row label="Scheduled tasks" value={`${pending}`} />
       </ul>

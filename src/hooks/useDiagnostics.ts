@@ -12,6 +12,14 @@ export type Diagnostics = {
   fps: number;
   lite: boolean;
   online: boolean;
+  cpuPercent?: number;
+  memoryMb?: number;
+  gpuActive?: boolean;
+  processCount?: number;
+  whisperActive?: boolean;
+  ollamaRunning?: boolean;
+  ollamaModel?: string;
+  lastDurationMs?: number;
 };
 
 const MAX_SAMPLES = 30;
@@ -30,40 +38,148 @@ export function useDiagnostics(onDegrade?: (lite: boolean) => void) {
   const [fps, setFps] = useState(60);
   const [lite, setLite] = useState(false);
   const [online, setOnline] = useState(true);
+  const [sysMetrics, setSysMetrics] = useState<{
+    cpuPercent?: number;
+    memoryMb?: number;
+    gpuActive?: boolean;
+    processCount?: number;
+    whisperActive?: boolean;
+    ollamaRunning?: boolean;
+    ollamaModel?: string;
+  }>({});
   const degradeCb = useRef(onDegrade);
   degradeCb.current = onDegrade;
   const lowFrames = useRef(0);
   const liteRef = useRef(false);
 
-  // FPS sampling → adaptive lite mode when the interface can't hold frame rate.
+  // Lightweight burst FPS sampling (1s burst every 10s, paused when hidden).
   useEffect(() => {
-    let frames = 0;
-    let last = performance.now();
     let raf = 0;
-    const loop = (now: number) => {
-      frames += 1;
-      if (now - last >= 1000) {
-        const value = Math.round((frames * 1000) / (now - last));
-        frames = 0;
-        last = now;
-        setFps(value);
-        if (value < 42) lowFrames.current += 1;
-        else if (value > 52) lowFrames.current = Math.max(0, lowFrames.current - 1);
+    let burstTimer = 0;
+    let cancelled = false;
 
-        const shouldLite = lowFrames.current >= 3;
-        if (shouldLite !== liteRef.current) {
-          liteRef.current = shouldLite;
-          setLite(shouldLite);
-          document.documentElement.classList.toggle("perf-lite", shouldLite);
-          degradeCb.current?.(shouldLite);
+    const runBurst = () => {
+      if (cancelled || document.hidden) return;
+      let frames = 0;
+      const start = performance.now();
+      const step = (now: number) => {
+        if (cancelled || document.hidden) return;
+        frames += 1;
+        const elapsed = now - start;
+        if (elapsed >= 900) {
+          const value = Math.min(120, Math.round((frames * 1000) / elapsed));
+          setFps(value);
+          if (value < 42) lowFrames.current += 1;
+          else if (value > 52) lowFrames.current = Math.max(0, lowFrames.current - 1);
+
+          const shouldLite = lowFrames.current >= 2;
+          if (shouldLite !== liteRef.current) {
+            liteRef.current = shouldLite;
+            setLite(shouldLite);
+            document.documentElement.classList.toggle("perf-lite", shouldLite);
+            degradeCb.current?.(shouldLite);
+          }
+          burstTimer = window.setTimeout(runBurst, 10_000);
+          return;
         }
-      }
-      raf = requestAnimationFrame(loop);
+        raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
     };
-    raf = requestAnimationFrame(loop);
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+        clearTimeout(burstTimer);
+      } else {
+        clearTimeout(burstTimer);
+        burstTimer = window.setTimeout(runBurst, 800);
+      }
+    };
+
+    burstTimer = window.setTimeout(runBurst, 1500);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      cancelled = true;
       cancelAnimationFrame(raf);
+      clearTimeout(burstTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
       document.documentElement.classList.remove("perf-lite");
+    };
+  }, []);
+
+  // Poll lightweight Electron process metrics & Ollama status every 6s (paused when hidden).
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      if (!alive || document.hidden) return;
+      const bridge = (
+        window as unknown as {
+          jarvisDesktop?: {
+            getAppMetrics?: () => Promise<{
+              ok?: boolean;
+              cpuPercent?: number;
+              memoryMb?: number;
+              gpuActive?: boolean;
+              processCount?: number;
+              whisperActive?: boolean;
+            }>;
+            ollamaStatus?: () => Promise<{ running?: boolean; model?: string }>;
+          };
+        }
+      ).jarvisDesktop;
+      if (!bridge) return;
+      try {
+        const [m, o] = await Promise.all([
+          bridge.getAppMetrics?.().catch(() => null),
+          bridge.ollamaStatus?.().catch(() => null),
+        ]);
+        if (!alive) return;
+        setSysMetrics({
+          ...(m?.ok
+            ? {
+                cpuPercent: m.cpuPercent,
+                memoryMb: m.memoryMb,
+                gpuActive: m.gpuActive,
+                processCount: m.processCount,
+                whisperActive: m.whisperActive,
+              }
+            : {}),
+          ...(o ? { ollamaRunning: Boolean(o.running), ollamaModel: o.model } : {}),
+        });
+      } catch {
+        /* ignore telemetry errors */
+      }
+    };
+
+    void poll();
+    const id = window.setInterval(() => void poll(), 6000);
+    const onVis = () => {
+      if (!document.hidden) void poll();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      alive = false;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+
+  // Global JS error & unhandled promise rejection monitoring.
+  useEffect(() => {
+    const onErr = (ev: ErrorEvent) => {
+      console.error("[jarvis-ui] error:", ev.message || ev.error);
+      setErrors((e) => e + 1);
+    };
+    const onRej = (ev: PromiseRejectionEvent) => {
+      console.error("[jarvis-ui] unhandledrejection:", ev.reason);
+      setErrors((e) => e + 1);
+    };
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
+    return () => {
+      window.removeEventListener("error", onErr);
+      window.removeEventListener("unhandledrejection", onRej);
     };
   }, []);
 
@@ -102,6 +218,8 @@ export function useDiagnostics(onDegrade?: (lite: boolean) => void) {
     fps,
     lite,
     online,
+    ...sysMetrics,
+    ...(samples.length ? { lastDurationMs: samples[samples.length - 1]?.totalMs } : {}),
   };
 
   return { diagnostics, record, reset };

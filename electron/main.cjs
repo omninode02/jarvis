@@ -45,6 +45,7 @@ const {
   pullOllamaModel,
   streamOllamaChat,
   abortOllamaChat,
+  unloadOllamaModel,
   warmupOllama,
 } = require("./ollama.cjs");
 
@@ -502,7 +503,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.cjs"),
-      backgroundThrottling: false,
+      backgroundThrottling: true,
     },
   });
   mainWin = win;
@@ -552,12 +553,23 @@ function createWindow() {
     void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
 
+  let crashCount = 0;
+  let lastCrashAt = 0;
   win.webContents.on("render-process-gone", (_e, details) => {
-    if (details.reason !== "clean-exit" && !win.isDestroyed()) {
+    console.error("[jarvis-electron] render-process-gone:", details.reason, details.exitCode);
+    if (details.reason === "clean-exit" || win.isDestroyed()) return;
+    const now = Date.now();
+    if (now - lastCrashAt > 60_000) crashCount = 0;
+    lastCrashAt = now;
+    crashCount += 1;
+    if (crashCount <= 2) {
       void session.defaultSession.clearCache().catch(() => {});
       void win.loadURL(APP_URL, {
         extraHeaders: "pragma: no-cache\nCache-Control: no-cache, no-store, must-revalidate",
       });
+    } else {
+      const html = `<!doctype html><html><body style="margin:0;background:#05060f;color:#e5e7eb;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;text-align:center;padding:24px"><div><h2 style="margin:0 0 8px;font-size:18px;letter-spacing:.08em">RENDERER RECOVERY PAUSED</h2><p style="margin:0 0 18px;color:#9ca3af;font-size:13px">Renderer exited (${String(details.reason)}). Click Reload to restart cleanly.</p><button onclick="location.href='${APP_URL}'" style="background:#38bdf8;color:#05060f;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer">Reload J.A.R.V.I.S.</button></div></body></html>`;
+      void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     }
   });
 
@@ -649,6 +661,33 @@ ipcMain.handle("run-local-action", (_e, payload) =>
 ipcMain.handle("get-local-capabilities", () => listLocalControlCapabilities());
 ipcMain.handle("ollama-status", (_e, opts) => checkOllamaStatus(opts || {}));
 ipcMain.handle("ollama-start", (_e, opts) => startOllamaService(opts || {}));
+ipcMain.handle("ollama-unload", (_e, opts) => unloadOllamaModel(opts || {}));
+ipcMain.handle("get-app-metrics", () => {
+  try {
+    const metrics = app.getAppMetrics();
+    let cpuPercent = 0;
+    let memoryKb = 0;
+    let gpuActive = false;
+    for (const m of metrics) {
+      cpuPercent += Number(m.cpu?.percentCPUUsage || 0);
+      memoryKb += Number(m.memory?.workingSetSize || 0);
+      if (m.type === "GPU") gpuActive = true;
+    }
+    return {
+      ok: true,
+      cpuPercent: Math.round(cpuPercent * 10) / 10,
+      memoryMb: Math.round((memoryKb / 1024) * 10) / 10,
+      processCount: metrics.length,
+      gpuActive,
+      whisperActive: Boolean(whisperProcess && !whisperProcess.killed),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+});
 ipcMain.handle("ollama-pull-model", (event, opts) =>
   pullOllamaModel(opts || {}, (progress) => {
     if (!event.sender.isDestroyed()) {
@@ -691,13 +730,23 @@ ipcMain.handle("updater-install", (event, downloadUrl) =>
   ),
 );
 
+process.on("uncaughtException", (err) => {
+  console.error("[jarvis-electron] uncaughtException:", err);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[jarvis-electron] unhandledRejection:", reason);
+});
+
+app.on("child-process-gone", (_e, details) => {
+  console.error("[jarvis-electron] child-process-gone:", details.type, details.reason, details.exitCode);
+});
+
 app.whenReady().then(() => {
   createWindow();
   createTray();
   destroyFloatingOrb();
   registerVoiceShortcut(activeShortcut);
   void warmupOllama();
-  setTimeout(() => void ensureWhisperWorker(), 1500);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else openJarvisWindow();
