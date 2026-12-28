@@ -214,7 +214,7 @@ const MessageItem = memo(function MessageItem({
   );
 });
 
-export function ChatPanel({
+export const ChatPanel = memo(function ChatPanel({
   messages,
   input,
   setInput,
@@ -361,17 +361,27 @@ export function ChatPanel({
     }
   }, [messages, busy, view]);
 
-  // Auto-grow the composer: one quiet line at rest, up to ~6 lines while typing,
-  // so long drafts stay readable without scrolling inside the bar.
+  // Auto-grow the composer smoothly without collapsing height on every keystroke.
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    const BASE_H = 36;
     if (!input) {
-      el.style.height = "24px";
+      if (el.style.height !== `${BASE_H}px`) {
+        el.style.height = `${BASE_H}px`;
+      }
       return;
     }
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+    const prev = parseFloat(el.style.height || `${BASE_H}`);
+    if (!input.includes("\n") && el.scrollHeight <= BASE_H + 4 && prev <= BASE_H + 4) {
+      if (el.style.height !== `${BASE_H}px`) el.style.height = `${BASE_H}px`;
+      return;
+    }
+    el.style.height = `${BASE_H}px`;
+    const next = Math.max(BASE_H, Math.min(el.scrollHeight, 168));
+    if (el.style.height !== `${next}px`) {
+      el.style.height = `${next}px`;
+    }
   }, [input, inputRef]);
 
   const atMaxW = appliedW >= maxW - 1;
@@ -486,7 +496,7 @@ export function ChatPanel({
   return (
     <div ref={shellRef} className="flex w-full min-h-0 flex-1 flex-col items-center">
       <div
-        className="panel @container flex flex-col overflow-hidden"
+        className="panel @container flex flex-col overflow-hidden [contain:layout_style]"
         style={
           size
             ? {
@@ -824,4 +834,4 @@ export function ChatPanel({
       </div>
     </div>
   );
-}
+});
