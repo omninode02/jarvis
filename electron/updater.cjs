@@ -43,7 +43,18 @@ async function checkForUpdates(app) {
     const latestVersion = normalizeVersion(release.tag_name || release.name || currentVersion);
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const exeAsset = assets.find((a) => String(a.name || "").toLowerCase().endsWith(".exe"));
-    const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+    let updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+    if (!updateAvailable && app.isPackaged && exeAsset?.updated_at) {
+      try {
+        const remoteUpdatedMs = Date.parse(String(exeAsset.updated_at));
+        const localMtimeMs = fs.statSync(process.execPath).mtimeMs;
+        if (Number.isFinite(remoteUpdatedMs) && remoteUpdatedMs - localMtimeMs > 5 * 60 * 1000) {
+          updateAvailable = true;
+        }
+      } catch {
+        /* ignore local stat errors */
+      }
+    }
 
     return {
       ok: true,

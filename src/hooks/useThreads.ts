@@ -81,9 +81,26 @@ export function useThreads(scopeKey = "local:default") {
           .map((t) => ({ ...t, messages: pruneMessages(t.messages ?? []) }))
           .slice(0, MAX_THREADS);
         if (parsed.length > 0) {
-          setThreads(parsed);
-          const validActive = parsed.some((t) => t.id === rawActive) ? rawActive! : parsed[0]!.id;
-          setActiveId(validActive);
+          const sessionKey = `jarvis.session.booted::${scopeKey}`;
+          const alreadyBooted =
+            typeof sessionStorage !== "undefined" && sessionStorage.getItem(sessionKey) === "1";
+          let nextThreads = parsed;
+          let nextActive = parsed.some((t) => t.id === rawActive) ? rawActive! : parsed[0]!.id;
+          const activeThread = parsed.find((t) => t.id === nextActive);
+          if (!alreadyBooted && activeThread && activeThread.messages.length > 0) {
+            const fresh = makeThread();
+            nextThreads = [fresh, ...parsed].slice(0, MAX_THREADS);
+            nextActive = fresh.id;
+          }
+          if (typeof sessionStorage !== "undefined") {
+            try {
+              sessionStorage.setItem(sessionKey, "1");
+            } catch {
+              /* ignore */
+            }
+          }
+          setThreads(nextThreads);
+          setActiveId(nextActive);
           hydratedScopeRef.current = scopeKey;
           setLoaded(true);
           return;

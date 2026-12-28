@@ -1626,6 +1626,17 @@ function Index() {
     },
   });
 
+  const [updatePrompt, setUpdatePrompt] = useState<{
+    latestVersion: string;
+    downloadUrl: string;
+    releaseNotes?: string;
+  } | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<{
+    status: string;
+    percent?: number;
+    error?: string;
+  } | null>(null);
+
   // Sync Electron auto-launch, floating orb, and global voice hotkey listeners.
   useEffect(() => {
     const bridge = getDesktopBridge();
@@ -1652,20 +1663,21 @@ function Index() {
       setSettingsOpen(true);
     });
     const unsubBrowser = bridge.onBrowserAutomationEvent?.((evt) => setBrowserTask(evt));
+    const unsubUpdater = bridge.onUpdaterProgress?.((prog) => setUpdateProgress(prog));
     const updateTimer = setTimeout(() => {
       void bridge.checkForUpdates?.().then((res) => {
         if (res?.ok && res.updateAvailable && res.downloadUrl) {
-          toast.info(`J.A.R.V.I.S. v${res.latestVersion} is available`, {
-            action: {
-              label: "Update",
-              onClick: () => void bridge.installUpdate?.(res.downloadUrl!),
-            },
+          setUpdatePrompt({
+            latestVersion: res.latestVersion || "latest",
+            downloadUrl: res.downloadUrl,
+            ...(res.releaseNotes ? { releaseNotes: res.releaseNotes } : {}),
           });
         }
       });
-    }, 5500);
+    }, 3500);
     return () => {
       clearTimeout(updateTimer);
+      unsubUpdater?.();
       unsubVoice?.();
       unsubAuto?.();
       unsubOrb?.();
@@ -2235,6 +2247,92 @@ function Index() {
           toast.info("You can reopen the API Key Guide anytime in Settings -> AI & Keys.");
         }}
       />
+
+      <Dialog
+        open={Boolean(updatePrompt)}
+        onOpenChange={(open) => {
+          if (!open && updateProgress?.status !== "downloading") {
+            setUpdatePrompt(null);
+            setUpdateProgress(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md border-cyan-400/30 bg-[#070b14]/95 text-foreground">
+          <DialogTitle className="font-display text-lg tracking-wider text-cyan-200">
+            Update your Jarvis
+          </DialogTitle>
+          <div className="space-y-3 text-xs text-muted-foreground">
+            <p>
+              A newer J.A.R.V.I.S. desktop build ({" "}
+              <span className="font-mono text-cyan-300">v{updatePrompt?.latestVersion}</span>) is
+              ready. Click Update to refresh and install the latest improvements.
+            </p>
+            {updatePrompt?.releaseNotes && (
+              <p className="max-h-28 overflow-y-auto rounded-lg border border-white/10 bg-white/[0.03] p-2.5 font-mono text-[0.65rem] whitespace-pre-wrap text-slate-300">
+                {updatePrompt.releaseNotes}
+              </p>
+            )}
+            {updateProgress && (
+              <div className="space-y-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/10 p-3">
+                <div className="flex items-center justify-between font-mono text-[0.68rem] text-cyan-200">
+                  <span>
+                    {updateProgress.status === "error"
+                      ? "Update failed"
+                      : updateProgress.status === "ready"
+                        ? "Refreshing & launching installer…"
+                        : "Downloading & refreshing J.A.R.V.I.S…"}
+                  </span>
+                  {typeof updateProgress.percent === "number" && (
+                    <span>{updateProgress.percent}%</span>
+                  )}
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-cyan-400 transition-[width] duration-200"
+                    style={{ width: `${updateProgress.percent ?? 15}%` }}
+                  />
+                </div>
+                {updateProgress.error && (
+                  <p className="text-[0.65rem] text-destructive">{updateProgress.error}</p>
+                )}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={updateProgress?.status === "downloading"}
+                onClick={() => {
+                  setUpdatePrompt(null);
+                  setUpdateProgress(null);
+                }}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:text-foreground disabled:opacity-40"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !updatePrompt?.downloadUrl ||
+                  updateProgress?.status === "downloading" ||
+                  updateProgress?.status === "ready"
+                }
+                onClick={() => {
+                  if (!updatePrompt?.downloadUrl) return;
+                  setUpdateProgress({ status: "downloading", percent: 5 });
+                  void getDesktopBridge()?.installUpdate?.(updatePrompt.downloadUrl);
+                }}
+                className="rounded-lg border border-cyan-400/60 bg-cyan-400/20 px-4 py-1.5 font-medium text-cyan-200 transition hover:bg-cyan-400/30 disabled:opacity-50"
+              >
+                {updateProgress?.status === "downloading"
+                  ? "Updating…"
+                  : updateProgress?.status === "ready"
+                    ? "Restarting…"
+                    : "Update"}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <CommandPalette
         open={commandPaletteOpen}
