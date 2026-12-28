@@ -146,8 +146,12 @@ type DesktopBridge = {
     latestVersion?: string;
     updateAvailable?: boolean;
     downloadUrl?: string;
+    releaseNotes?: string;
   }>;
   installUpdate?: (downloadUrl: string) => Promise<{ ok: boolean; error?: string }>;
+  onUpdaterProgress?: (
+    cb: (prog: { status: string; percent?: number; error?: string }) => void,
+  ) => () => void;
   onOllamaChatEvent?: (cb: (event: OllamaChatEvent) => void) => () => void;
   onAutoLaunchChange?: (cb: (on: boolean) => void) => () => void;
   onHotkeyVoice?: (cb: () => void) => () => void;
