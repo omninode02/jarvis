@@ -593,19 +593,6 @@ export function SettingsPanel({
                     Colour applies instantly across the interface.
                   </p>
                 </div>
-                <div className="flex items-center justify-between rounded-xl border border-border p-3">
-                  <div>
-                    <p className="text-sm">Transparent Sci-Fi Autopilot HUD</p>
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      Shows a translucent central-orb HUD with continuous local voice autopilot.
-                    </p>
-                  </div>
-                  <Switch
-                    aria-label="Transparent sci-fi autopilot HUD"
-                    checked={settings.transparentAutopilot}
-                    onCheckedChange={(v) => update("transparentAutopilot", v)}
-                  />
-                </div>
               </TabsContent>
 
               <TabsContent value="voice" className="mt-0 space-y-5">
@@ -659,66 +646,21 @@ export function SettingsPanel({
 
                   <div className="flex items-center justify-between rounded-xl border border-border p-3">
                     <div>
-                      <p className="text-sm">Enable Snap Trigger</p>
+                      <p className="text-sm">Enable Double-Snap Trigger</p>
                       <p className="text-[0.65rem] text-muted-foreground">
-                        Detects sharp finger-snap transients locally (zero STT/cloud).
+                        Detects 2 crisp finger snaps locally (zero STT/cloud, ignores room noise).
                       </p>
                     </div>
                     <Switch
-                      aria-label="Enable Snap Trigger"
+                      aria-label="Enable Double-Snap Trigger"
                       checked={settings.soundTriggerSnap}
-                      onCheckedChange={(v) => update("soundTriggerSnap", v)}
-                    />
-                  </div>
-
-                  {settings.soundTriggerSnap && (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-white/[0.02] px-3 py-2.5">
-                      <div>
-                        <p className="text-xs font-medium">Snap Pattern</p>
-                        <p className="text-[0.62rem] text-muted-foreground">
-                          Double-snap (2 crisp snaps) eliminates false triggers from room noise.
-                        </p>
-                      </div>
-                      <select
-                        aria-label="Snap pattern mode"
-                        value={settings.soundTriggerSnapMode}
-                        onChange={(e) =>
-                          update("soundTriggerSnapMode", e.target.value as "double" | "single")
-                        }
-                        className="h-8 rounded-lg border border-input bg-white/[0.05] px-2 text-xs text-foreground outline-none"
-                      >
-                        <option value="double">Double Snap (Recommended)</option>
-                        <option value="single">Single Snap</option>
-                      </select>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between rounded-xl border border-border p-3">
-                    <div>
-                      <p className="text-sm">Enable Whistle Trigger</p>
-                      <p className="text-[0.65rem] text-muted-foreground">
-                        Detects sustained tonal mouth whistles (900–3600 Hz) locally.
-                      </p>
-                    </div>
-                    <Switch
-                      aria-label="Enable Whistle Trigger"
-                      checked={settings.soundTriggerWhistle}
-                      onCheckedChange={(v) => update("soundTriggerWhistle", v)}
-                    />
-                  </div>
-
-                  {(settings.soundTriggerSnap || settings.soundTriggerWhistle) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        update("soundTriggerSnap", false);
+                      onCheckedChange={(v) => {
+                        update("soundTriggerSnap", v);
+                        update("soundTriggerSnapMode", "double");
                         update("soundTriggerWhistle", false);
                       }}
-                      className="w-full rounded-xl border border-border bg-white/[0.03] py-2 text-xs text-muted-foreground transition hover:border-destructive/50 hover:text-destructive"
-                    >
-                      Disable All Sound-Trigger Detection
-                    </button>
-                  )}
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-3 border-t border-border pt-4">

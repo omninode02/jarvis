@@ -99,7 +99,7 @@ export function useSoundTriggers({
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+            ...(deviceId ? { deviceId: { ideal: deviceId } } : {}),
             echoCancellation: false,
             noiseSuppression: false,
             // Keep AGC off so quiet room sounds aren't amplified into false snap triggers
@@ -153,7 +153,7 @@ export function useSoundTriggers({
             setLastConfidence(hit.confidence);
             cbRef.current(hit);
           }
-        }, 55);
+        }, 20);
       } catch (err) {
         const name = err instanceof Error ? err.name : "";
         if (name === "NotAllowedError" || name === "PermissionDeniedError") {

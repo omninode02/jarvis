@@ -551,62 +551,6 @@ export function ChatPanel({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {onExportThread && activeThreadId && messages.length > 0 && (
-              <div className="hidden items-center gap-0.5 rounded-lg border border-border bg-white/[0.03] p-0.5 @[440px]:flex">
-                <button
-                  type="button"
-                  onClick={() => onExportThread(activeThreadId, "md")}
-                  title="Export active thread as Markdown"
-                  aria-label="Export active thread as Markdown"
-                  className="flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[0.62rem] text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
-                >
-                  <Download className="size-3" /> .md
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onExportThread(activeThreadId, "json")}
-                  title="Export active thread as JSON"
-                  aria-label="Export active thread as JSON"
-                  className="rounded-md px-1.5 py-0.5 font-mono text-[0.62rem] text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
-                >
-                  .json
-                </button>
-              </div>
-            )}
-            <div className="hidden items-center gap-0.5 rounded-lg border border-border bg-black/25 p-0.5 @[620px]:flex">
-              <button
-                type="button"
-                onClick={() => nudge(-80, -60)}
-                disabled={atMinW && atMinH}
-                title="Shrink conversation panel"
-                aria-label="Shrink conversation panel"
-                className="grid size-6 place-items-center rounded-md text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground disabled:opacity-30"
-              >
-                <Minus className="size-3" />
-              </button>
-              <span className="px-1 font-mono text-[0.6rem] text-muted-foreground tabular-nums">
-                {Math.round(appliedW)}×{Math.round(currentH)}
-              </span>
-              <button
-                type="button"
-                onClick={() => nudge(80, 60)}
-                disabled={atMaxW && atMaxH}
-                title="Grow conversation panel"
-                aria-label="Grow conversation panel"
-                className="grid size-6 place-items-center rounded-md text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground disabled:opacity-30"
-              >
-                <Plus className="size-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => commit(size ? null : { w: maxW, h: LIMITS.maxH })}
-                title={size ? "Fill available space" : "Maximise conversation panel"}
-                aria-label={size ? "Fill available space" : "Maximise conversation panel"}
-                className="grid size-6 place-items-center rounded-md text-muted-foreground transition hover:bg-white/[0.08] hover:text-foreground"
-              >
-                <Maximize2 className="size-3" />
-              </button>
-            </div>
             <button
               type="button"
               onClick={onClearHistory}

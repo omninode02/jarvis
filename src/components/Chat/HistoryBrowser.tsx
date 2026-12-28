@@ -242,29 +242,6 @@ export function HistoryBrowser({
                             <Pencil className="size-3" />
                           </button>
                         )}
-                        {onExportThread && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onExportThread(t.id, "md")}
-                              title="Export as Markdown (.md)"
-                              aria-label={`Export ${t.title} as Markdown`}
-                              className="flex h-7 items-center gap-1 rounded-lg border border-border px-2 font-mono text-[0.62rem] text-muted-foreground transition hover:border-white/25 hover:text-foreground"
-                            >
-                              <Download className="size-3" />
-                              .md
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onExportThread(t.id, "json")}
-                              title="Export as JSON (.json)"
-                              aria-label={`Export ${t.title} as JSON`}
-                              className="flex h-7 items-center gap-1 rounded-lg border border-border px-2 font-mono text-[0.62rem] text-muted-foreground transition hover:border-white/25 hover:text-foreground"
-                            >
-                              .json
-                            </button>
-                          </>
-                        )}
                         {onDeleteThread && (
                           <button
                             type="button"
