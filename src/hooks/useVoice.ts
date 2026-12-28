@@ -98,6 +98,17 @@ function ttsBusy(): boolean {
   return window.speechSynthesis.speaking || window.speechSynthesis.pending;
 }
 
+function detectLiveMicSupport(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as SpeechWindow;
+  const hasWebSpeech = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+  const hasMediaRecorder =
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== "undefined";
+  return hasWebSpeech || hasMediaRecorder;
+}
+
 /** Browser speech synthesis + robust recognition with echo prevention and real mic metering. */
 export function useVoice({
   voiceURI,
@@ -730,9 +741,15 @@ export function useVoice({
     };
   }, [stopListening]);
 
+  const isMicSupported = useCallback(
+    () => micSupported || detectLiveMicSupport(),
+    [micSupported],
+  );
+
   return {
     supported,
     micSupported,
+    isMicSupported,
     listening,
     speaking,
     level,

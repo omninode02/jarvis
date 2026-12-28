@@ -1366,7 +1366,7 @@ function Index() {
 
   const startPush = useCallback(() => {
     if (voice.listening) return;
-    if (!voice.micSupported) {
+    if (!voice.isMicSupported()) {
       toast.error("Voice input needs Chrome, Edge or Safari.");
       return;
     }
@@ -1399,7 +1399,7 @@ function Index() {
       startPush();
       return;
     }
-    if (!voice.micSupported) {
+    if (!voice.isMicSupported()) {
       toast.error("Voice input needs Chrome, Edge or Safari.");
       return;
     }
@@ -1425,7 +1425,7 @@ function Index() {
    * key-up that never comes after a voice trigger).
    */
   const captureAfterWake = useCallback(() => {
-    if (!voice.micSupported) {
+    if (!voice.isMicSupported()) {
       toast.error("Voice input needs Chrome, Edge or Safari.");
       setConvo(false);
       return;
