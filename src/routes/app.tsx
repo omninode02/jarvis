@@ -1793,7 +1793,13 @@ function Index() {
       // settled when the veil cross-fades out — no second pop-in.
       style={{ animation: "rise-in 1.1s ease-out both" }}
     >
-      {booting && <BootScreen onDone={onBootDone} />}
+      {booting && (
+        <BootScreen
+          onDone={onBootDone}
+          ollamaUrl={settings.ollamaUrl}
+          ollamaModel={settings.ollamaModel}
+        />
+      )}
       <LiveMode
         open={liveOpen}
         onOpen={() => setLiveOpen(true)}
