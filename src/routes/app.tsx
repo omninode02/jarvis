@@ -140,6 +140,7 @@ type DesktopBridge = {
   onOrbAnalyzeClipboard?: (cb: () => void) => () => void;
   onOrbSubmitCommand?: (cb: (text: string) => void) => () => void;
   onOpenSettings?: (cb: () => void) => () => void;
+  onSessionReset?: (cb: () => void) => () => void;
   checkForUpdates?: () => Promise<{
     ok: boolean;
     currentVersion?: string;
@@ -410,7 +411,7 @@ function Index() {
   const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
   const submitRef = useRef<(text: string) => void>(() => {});
 
-  const { diagnostics, record } = useDiagnostics((lite) => {
+  const { diagnostics, record, reset: resetDiagnostics } = useDiagnostics((lite) => {
     if (lite) toast.info("Adaptive mode: visuals throttled to keep responses instant.");
   });
 
@@ -1668,6 +1669,10 @@ function Index() {
     });
     const unsubBrowser = bridge.onBrowserAutomationEvent?.((evt) => setBrowserTask(evt));
     const unsubUpdater = bridge.onUpdaterProgress?.((prog) => setUpdateProgress(prog));
+    const unsubSessionReset = bridge.onSessionReset?.(() => {
+      resetDiagnostics();
+      setStats({ local: 0, cloud: 0, tokens: 0, voiceMs: 0 });
+    });
     const updateTimer = setTimeout(() => {
       void bridge.checkForUpdates?.().then((res) => {
         if (res?.ok && res.updateAvailable && res.downloadUrl) {
@@ -1682,6 +1687,7 @@ function Index() {
     return () => {
       clearTimeout(updateTimer);
       unsubUpdater?.();
+      unsubSessionReset?.();
       unsubVoice?.();
       unsubAuto?.();
       unsubOrb?.();

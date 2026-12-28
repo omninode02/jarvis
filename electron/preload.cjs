@@ -54,4 +54,5 @@ contextBridge.exposeInMainWorld("jarvisDesktop", {
   onOrbSubmitCommand: (cb) => listen("orb-submit-command", cb),
   onOpenSettings: (cb) => listen("open-settings", cb),
   onHotkeyVoice: (cb) => listen("hotkey-voice", cb),
+  onSessionReset: (cb) => listen("session-reset", cb),
 });

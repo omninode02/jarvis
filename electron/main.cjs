@@ -511,6 +511,9 @@ function createWindow() {
   win.on("close", (e) => {
     if (!isQuitting) {
       e.preventDefault();
+      if (!win.isDestroyed()) {
+        win.webContents.send("session-reset");
+      }
       win.hide();
       return;
     }
