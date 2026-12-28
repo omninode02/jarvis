@@ -12,14 +12,14 @@ export type Diagnostics = {
   fps: number;
   lite: boolean;
   online: boolean;
-  cpuPercent?: number;
-  memoryMb?: number;
-  gpuActive?: boolean;
-  processCount?: number;
-  whisperActive?: boolean;
-  ollamaRunning?: boolean;
-  ollamaModel?: string;
-  lastDurationMs?: number;
+  cpuPercent?: number | undefined;
+  memoryMb?: number | undefined;
+  gpuActive?: boolean | undefined;
+  processCount?: number | undefined;
+  whisperActive?: boolean | undefined;
+  ollamaRunning?: boolean | undefined;
+  ollamaModel?: string | undefined;
+  lastDurationMs?: number | undefined;
 };
 
 const MAX_SAMPLES = 30;
@@ -39,13 +39,13 @@ export function useDiagnostics(onDegrade?: (lite: boolean) => void) {
   const [lite, setLite] = useState(false);
   const [online, setOnline] = useState(true);
   const [sysMetrics, setSysMetrics] = useState<{
-    cpuPercent?: number;
-    memoryMb?: number;
-    gpuActive?: boolean;
-    processCount?: number;
-    whisperActive?: boolean;
-    ollamaRunning?: boolean;
-    ollamaModel?: string;
+    cpuPercent?: number | undefined;
+    memoryMb?: number | undefined;
+    gpuActive?: boolean | undefined;
+    processCount?: number | undefined;
+    whisperActive?: boolean | undefined;
+    ollamaRunning?: boolean | undefined;
+    ollamaModel?: string | undefined;
   }>({});
   const degradeCb = useRef(onDegrade);
   degradeCb.current = onDegrade;
@@ -208,6 +208,7 @@ export function useDiagnostics(onDegrade?: (lite: boolean) => void) {
   const okTtfb = samples.filter((s) => s.ok && s.ttfbMs > 0).map((s) => s.ttfbMs);
   const mean = (v: number[]) => (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0);
 
+  const lastTotal = samples[samples.length - 1]?.totalMs;
   const diagnostics: Diagnostics = {
     samples,
     requests: samples.length,
@@ -219,7 +220,7 @@ export function useDiagnostics(onDegrade?: (lite: boolean) => void) {
     lite,
     online,
     ...sysMetrics,
-    ...(samples.length ? { lastDurationMs: samples[samples.length - 1]?.totalMs } : {}),
+    ...(typeof lastTotal === "number" ? { lastDurationMs: lastTotal } : {}),
   };
 
   return { diagnostics, record, reset };
