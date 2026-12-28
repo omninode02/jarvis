@@ -374,11 +374,26 @@ export function useVoice({
     (text: string, overrideVoiceURI?: string) => {
       if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
       if (!text.trim()) return;
+      const synth = window.speechSynthesis;
       isSpeakingRef.current = true;
       setSpeaking(true);
       pauseRecognitionForSpeech();
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(utterFor(text, overrideVoiceURI));
+      if (synth.paused) {
+        try {
+          synth.resume();
+        } catch {
+          /* ignore */
+        }
+      }
+      const utter = utterFor(text, overrideVoiceURI);
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        setTimeout(() => {
+          if (isSpeakingRef.current) synth.speak(utter);
+        }, 30);
+      } else {
+        synth.speak(utter);
+      }
     },
     [pauseRecognitionForSpeech, utterFor],
   );

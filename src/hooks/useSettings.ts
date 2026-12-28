@@ -184,7 +184,7 @@ const DEFAULTS: AssistantSettings = {
   searchApiKey: "",
   voiceShortcut: "CommandOrControl+Shift+J",
   popoutOnExit: false,
-  floatingOrb: true,
+  floatingOrb: false,
   transparentAutopilot: false,
   soundTriggerSnap: false,
   soundTriggerSnapMode: "double",

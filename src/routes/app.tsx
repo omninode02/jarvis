@@ -1596,7 +1596,7 @@ function Index() {
     if (!bridge) return;
     setIsDesktopApp(Boolean(bridge.isDesktop));
     bridge.setAutoLaunch?.(settings.launchOnBoot);
-    bridge.setFloatingOrb?.(settings.floatingOrb);
+    bridge.setFloatingOrb?.(false);
     const unsubVoice = bridge.onHotkeyVoice?.(() => shortcutVoiceRef.current());
     const unsubAuto = bridge.onAutoLaunchChange?.((on) => setNow("launchOnBoot", Boolean(on)));
     const unsubOrb = bridge.onFloatingOrbChange?.((on) => setNow("floatingOrb", Boolean(on)));
@@ -1639,7 +1639,7 @@ function Index() {
       unsubSettings?.();
       unsubBrowser?.();
     };
-  }, [analyzeClipboard, settings.floatingOrb, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
+  }, [analyzeClipboard, settings.launchOnBoot, settings.soundTriggerSnap, setNow]);
 
   useEffect(() => {
     getDesktopBridge()?.setTransparentMode?.(settings.transparentAutopilot);
@@ -1650,19 +1650,6 @@ function Index() {
       }
     }
   }, [booting, busy, captureAfterWake, settings.transparentAutopilot, voice]);
-
-  useEffect(() => {
-    const activeTimer = reminders.reminders
-      .filter((r) => r.kind === "timer" && r.dueAt > Date.now())
-      .sort((a, b) => a.dueAt - b.dueAt)[0];
-    const timerText = activeTimer ? formatDue(activeTimer.dueAt) : "";
-    getDesktopBridge()?.updateOrbState?.({
-      aiState: orbState,
-      snapEnabled: settings.soundTriggerSnap,
-      timerText,
-      alertActive: firedAlerts.length > 0,
-    });
-  }, [firedAlerts.length, orbState, reminders.reminders, settings.soundTriggerSnap]);
 
   // Keyboard shortcuts (works across all views; global in Electron)
   useEffect(() => {
@@ -1720,7 +1707,23 @@ function Index() {
     if (settings.startupSound) {
       void playStartupChime();
     }
-    setTimeout(() => say(settings.greeting), 500);
+    const greetingLine = (settings.greeting || "Hello. I'm Jarvis. Systems online.").trim();
+    setTimeout(() => {
+      say(greetingLine);
+      if (typeof window !== "undefined" && "speechSynthesis" in window && !getDesktopBridge()?.isDesktop) {
+        setTimeout(() => {
+          if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+            const unlock = () => {
+              window.removeEventListener("pointerdown", unlock);
+              window.removeEventListener("keydown", unlock);
+              say(greetingLine);
+            };
+            window.addEventListener("pointerdown", unlock, { once: true });
+            window.addEventListener("keydown", unlock, { once: true });
+          }
+        }, 300);
+      }
+    }, 350);
   }, [say, settings.greeting, settings.startupSound]);
 
   const subtitle = "NEURAL CORE ONLINE";

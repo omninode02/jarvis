@@ -253,6 +253,7 @@ export function ChatPanel({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollBoxRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [avail, setAvail] = useState<{ w: number; h: number } | null>(null);
@@ -353,7 +354,11 @@ export function ChatPanel({
   );
 
   useEffect(() => {
-    if (view === "live") endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (view !== "live") return;
+    const box = scrollBoxRef.current;
+    if (box) {
+      box.scrollTop = box.scrollHeight;
+    }
   }, [messages, busy, view]);
 
   // Auto-grow the composer: one quiet line at rest, up to ~6 lines while typing,
@@ -361,6 +366,10 @@ export function ChatPanel({
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    if (!input) {
+      el.style.height = "24px";
+      return;
+    }
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
   }, [input, inputRef]);
@@ -625,6 +634,7 @@ export function ChatPanel({
 
         {/* Message stream */}
         <div
+          ref={scrollBoxRef}
           className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:px-5"
           style={{ scrollbarGutter: "stable" }}
         >

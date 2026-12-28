@@ -447,19 +447,10 @@ function registerVoiceShortcut(accel) {
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  const orbOn = isOrbEnabled(app);
   const menu = Menu.buildFromTemplate([
     { label: "Open J.A.R.V.I.S.", click: () => openJarvisWindow() },
     { label: "Voice Activate (" + activeShortcut + ")", click: () => triggerGlobalVoice() },
     { type: "separator" },
-    {
-      label: "Show Floating Orb",
-      type: "checkbox",
-      checked: orbOn,
-      click: (item) => {
-        setFloatingOrbEnabled(app, item.checked, broadcastFloatingOrb);
-      },
-    },
     {
       label: "Settings",
       click: () => openSettingsWindow(),
@@ -635,10 +626,10 @@ ipcMain.on("orb-context-menu", () =>
     onOrbStateChange: broadcastFloatingOrb,
   }),
 );
-ipcMain.on("set-floating-orb", (_e, on) =>
-  setFloatingOrbEnabled(app, Boolean(on), broadcastFloatingOrb),
-);
-ipcMain.handle("get-floating-orb", () => isOrbEnabled(app));
+ipcMain.on("set-floating-orb", () => {
+  destroyFloatingOrb();
+});
+ipcMain.handle("get-floating-orb", () => false);
 ipcMain.on("open-external", (_e, url) => openExternalSafe(url));
 ipcMain.on("open-compact-app", (_e, url) => openCompactAppWindow(url));
 ipcMain.on("set-transparent-mode", (_e, on) => {
@@ -703,7 +694,7 @@ ipcMain.handle("updater-install", (event, downloadUrl) =>
 app.whenReady().then(() => {
   createWindow();
   createTray();
-  createFloatingOrb(app, broadcastFloatingOrb);
+  destroyFloatingOrb();
   registerVoiceShortcut(activeShortcut);
   void warmupOllama();
   setTimeout(() => void ensureWhisperWorker(), 1500);
