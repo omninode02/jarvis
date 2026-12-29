@@ -209,7 +209,14 @@ export function useVoice({
       src.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
       let ambientFloor = 0.004;
-      const tick = () => {
+      let lastMeterAt = 0;
+      let lastLevelEmitAt = 0;
+      const tick = (now = performance.now()) => {
+        if (now - lastMeterAt < 45) {
+          rafRef.current = requestAnimationFrame(tick);
+          return;
+        }
+        lastMeterAt = now;
         analyser.getByteTimeDomainData(data);
         let sum = 0;
         for (let i = 0; i < data.length; i++) {
@@ -217,7 +224,13 @@ export function useVoice({
           sum += v * v;
         }
         const rms = Math.sqrt(sum / data.length);
-        setLevel((prev) => prev * 0.6 + Math.min(1, rms * 6) * 0.4);
+        if (now - lastLevelEmitAt >= 85) {
+          lastLevelEmitAt = now;
+          setLevel((prev) => {
+            const next = prev * 0.6 + Math.min(1, rms * 6) * 0.4;
+            return Math.abs(next - prev) < 0.03 ? prev : next;
+          });
+        }
 
         const rec = mediaRecorderRef.current;
         if (rec && rec.state === "recording") {

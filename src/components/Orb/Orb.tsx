@@ -31,7 +31,7 @@ type AnimationConfig = {
   bloom: number;
 };
 
-const PARTICLE_COUNT = 200;
+const PARTICLE_COUNT = 96;
 const STATUS: Record<OrbState, string> = {
   idle: "Standby",
   listening: "Listening",
@@ -99,24 +99,40 @@ export function Orb({
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
     canvas.width = Math.round(size * pixelRatio);
     canvas.height = Math.round(size * pixelRatio);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
     const radius = size * 0.39;
-    const dotSize = Math.min(14, Math.max(3, size * 0.012));
+    const dotSize = Math.min(14, Math.max(3, size * 0.014));
     const focalLength = 400;
     let frame: number | null = null;
     const startedAt = performance.now();
     let lastFrameAt = 0;
+    let lastDrawAt = 0;
     let listenMix = 0;
     let thinkMix = 0;
     let speakMix = 0;
     let smoothedLevel = 0;
+    const projected = particles.map((p) => ({
+      id: p.id,
+      x: 0,
+      y: 0,
+      z: 0,
+      size: 0,
+      opacity: 1,
+      color: "",
+    }));
 
     const draw = (now: number) => {
       const config = animationConfig.current;
+      const minIntervalMs = config.state === "idle" ? 42 : 33;
+      if (!reducedMotion && lastDrawAt !== 0 && now - lastDrawAt < minIntervalMs) {
+        if (visible) frame = requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawAt = now;
       const warmHue = (((config.hue + config.temp * 0.35) % 360) + 360) % 360;
       const accentHue = (((200 + config.temp) % 360) + 360) % 360;
       const listenHue = (((168 + config.temp * 0.25) % 360) + 360) % 360;
@@ -192,7 +208,9 @@ export function Orb({
         context.restore();
       }
 
-      const rendered = particles.map((particle) => {
+      for (let i = 0; i < particles.length; i++) {
+        const particle = particles[i]!;
+        const out = projected[i]!;
         // 1) Idle: gentle sphere with tiny organic drift.
         const idleDrift = radius * 0.006;
         let px = particle.x * currentRadius + Math.sin(elapsed * 1.6 + particle.phase) * idleDrift;
@@ -244,18 +262,18 @@ export function Orb({
             thinkMix * 0.25 +
             speakMix * (0.35 + smoothedLevel * 0.65));
 
-        return {
-          id: particle.id,
-          x: center + x * depthScale,
-          y: center + y * depthScale,
-          z,
-          size: (dotSize + stateDotBoost) * depthScale,
-          opacity: z < 0 ? Math.min(1, Math.max(0, rearOpacity)) : 1,
-          color: particle.colorIndex === 0 ? primaryColor : secondaryColor,
-        };
-      }).sort((first, second) => (first.z === second.z ? first.id - second.id : first.z - second.z));
+        out.x = center + x * depthScale;
+        out.y = center + y * depthScale;
+        out.z = z;
+        out.size = (dotSize + stateDotBoost) * depthScale;
+        out.opacity = z < 0 ? Math.min(1, Math.max(0, rearOpacity)) : 1;
+        out.color = particle.colorIndex === 0 ? primaryColor : secondaryColor;
+      }
 
-      for (const particle of rendered) {
+      projected.sort((first, second) => (first.z === second.z ? first.id - second.id : first.z - second.z));
+
+      for (let i = 0; i < projected.length; i++) {
+        const particle = projected[i]!;
         context.globalAlpha = particle.opacity;
         context.fillStyle = particle.color;
         context.beginPath();
