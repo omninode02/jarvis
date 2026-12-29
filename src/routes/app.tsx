@@ -1,9 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlarmClock, BellRing, Radio, Timer, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/Header/Header";
-import { LiveMode } from "@/components/Live/LiveMode";
 import { LeftSidebar, type LeftQuickAction } from "@/components/Sidebar/LeftSidebar";
 import { type AiStats } from "@/components/Stats/StatsSidebar";
 import { SideDrawer } from "@/components/Hud/SideDrawer";
@@ -14,14 +13,26 @@ import { Orb } from "@/components/Orb/Orb";
 import { OrbLaunchRing } from "@/components/Orb/OrbLaunchRing";
 import { ChatPanel, type Message, type MessageSource } from "@/components/Chat/ChatPanel";
 import type { CVerifyInfo } from "@/components/Chat/MarkdownContent";
-import { SettingsPanel } from "@/components/Settings/SettingsPanel";
-import { CommandPalette } from "@/components/Hud/CommandPalette";
 import { matchProtocolCommand, type ProtocolId } from "@/services/protocols";
-import { ApiKeyGuideModal } from "@/components/Settings/ApiKeyGuideModal";
 import { BootScreen } from "@/components/Boot/BootScreen";
 import { LaunchOverlay, type LaunchTarget } from "@/components/Launch/LaunchOverlay";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { AuthCard } from "@/components/Auth/AuthCard";
+
+const LiveMode = lazy(() =>
+  import("@/components/Live/LiveMode").then((m) => ({ default: m.LiveMode })),
+);
+const SettingsPanel = lazy(() =>
+  import("@/components/Settings/SettingsPanel").then((m) => ({ default: m.SettingsPanel })),
+);
+const CommandPalette = lazy(() =>
+  import("@/components/Hud/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const ApiKeyGuideModal = lazy(() =>
+  import("@/components/Settings/ApiKeyGuideModal").then((m) => ({ default: m.ApiKeyGuideModal })),
+);
+const AuthCard = lazy(() =>
+  import("@/components/Auth/AuthCard").then((m) => ({ default: m.AuthCard })),
+);
 import { useSettings, PERSONA_PRESETS } from "@/hooks/useSettings";
 import { useThreads, pruneMessages } from "@/hooks/useThreads";
 import { useVoice, type OrbState } from "@/hooks/useVoice";
@@ -1807,30 +1818,34 @@ function Index() {
           ollamaModel={settings.ollamaModel}
         />
       )}
-      <LiveMode
-        open={liveOpen}
-        onOpen={() => setLiveOpen(true)}
-        onClose={() => setLiveOpen(false)}
-        hue={settings.orbHue}
-        voice={{
-          listening: voice.listening,
-          speaking: voice.speaking,
-          level: voice.level,
-          startListening: voice.startListening,
-          stopListening: voice.stopListening,
-          stopSpeaking: voice.stopSpeaking,
-        }}
-        busy={busy}
-        lastUserText={[...messages].reverse().find((m) => m.role === "user")?.content ?? ""}
-        lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
-        onSendTurn={(text) => void submit(text)}
-        onLiveChange={(isLive) => {
-          if (isLive) setConvo(false);
-        }}
-        aiMode={settings.aiMode}
-        ollamaUrl={settings.ollamaUrl}
-        ollamaModel={settings.ollamaModel}
-      />
+      <Suspense fallback={null}>
+        {liveOpen && (
+          <LiveMode
+            open={liveOpen}
+            onOpen={() => setLiveOpen(true)}
+            onClose={() => setLiveOpen(false)}
+            hue={settings.orbHue}
+            voice={{
+              listening: voice.listening,
+              speaking: voice.speaking,
+              level: voice.level,
+              startListening: voice.startListening,
+              stopListening: voice.stopListening,
+              stopSpeaking: voice.stopSpeaking,
+            }}
+            busy={busy}
+            lastUserText={[...messages].reverse().find((m) => m.role === "user")?.content ?? ""}
+            lastReply={[...messages].reverse().find((m) => m.role === "assistant")?.content ?? ""}
+            onSendTurn={(text) => void submit(text)}
+            onLiveChange={(isLive) => {
+              if (isLive) setConvo(false);
+            }}
+            aiMode={settings.aiMode}
+            ollamaUrl={settings.ollamaUrl}
+            ollamaModel={settings.ollamaModel}
+          />
+        )}
+      </Suspense>
       <LaunchOverlay target={launchTarget} onDone={() => setLaunchTarget(null)} />
 
       <div className="mx-auto flex h-dvh max-w-[1780px] flex-col overflow-hidden px-2.5 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:px-6">
@@ -2246,24 +2261,28 @@ function Index() {
         </DialogContent>
       </Dialog>
 
-      <ApiKeyGuideModal
-        open={apiKeyGuideOpen}
-        onClose={() => setApiKeyGuideOpen(false)}
-        onOpenSettings={() => {
-          setApiKeyGuideOpen(false);
-          setSettingsTab("providers");
-          setSettingsOpen(true);
-        }}
-        onDismissForever={() => {
-          try {
-            localStorage.setItem(`jarvis.apiKeyGuide.dismissed::${scopeKey}`, "1");
-          } catch {
-            /* ignore storage errors */
-          }
-          setApiKeyGuideOpen(false);
-          toast.info("You can reopen the API Key Guide anytime in Settings -> AI & Keys.");
-        }}
-      />
+      <Suspense fallback={null}>
+        {apiKeyGuideOpen && (
+          <ApiKeyGuideModal
+            open={apiKeyGuideOpen}
+            onClose={() => setApiKeyGuideOpen(false)}
+            onOpenSettings={() => {
+              setApiKeyGuideOpen(false);
+              setSettingsTab("providers");
+              setSettingsOpen(true);
+            }}
+            onDismissForever={() => {
+              try {
+                localStorage.setItem(`jarvis.apiKeyGuide.dismissed::${scopeKey}`, "1");
+              } catch {
+                /* ignore storage errors */
+              }
+              setApiKeyGuideOpen(false);
+              toast.info("You can reopen the API Key Guide anytime in Settings -> AI & Keys.");
+            }}
+          />
+        )}
+      </Suspense>
 
       <Dialog
         open={Boolean(updatePrompt)}
@@ -2351,73 +2370,81 @@ function Index() {
         </DialogContent>
       </Dialog>
 
-      <CommandPalette
-        open={commandPaletteOpen}
-        onOpenChange={setCommandPaletteOpen}
-        isDesktop={isDesktopApp}
-        facts={memory.facts}
-        onRunProtocol={(id) => void executeProtocol(id)}
-        onOpenSettingsTab={(tab) => {
-          setSettingsTab(tab);
-          setSettingsOpen(true);
-        }}
-        onNewThread={() => createThread()}
-        onToggleLive={() => setLiveOpen((v) => !v)}
-        onToggleMic={activateShortcutVoice}
-        onAnalyzeClipboard={(mode) => void analyzeClipboard(mode)}
-      />
+      <Suspense fallback={null}>
+        {commandPaletteOpen && (
+          <CommandPalette
+            open={commandPaletteOpen}
+            onOpenChange={setCommandPaletteOpen}
+            isDesktop={isDesktopApp}
+            facts={memory.facts}
+            onRunProtocol={(id) => void executeProtocol(id)}
+            onOpenSettingsTab={(tab) => {
+              setSettingsTab(tab);
+              setSettingsOpen(true);
+            }}
+            onNewThread={() => createThread()}
+            onToggleLive={() => setLiveOpen((v) => !v)}
+            onToggleMic={activateShortcutVoice}
+            onAnalyzeClipboard={(mode) => void analyzeClipboard(mode)}
+          />
+        )}
+      </Suspense>
 
-      <SettingsPanel
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        initialTab={settingsTab}
-        onOpenApiKeyGuide={() => {
-          setSettingsOpen(false);
-          setApiKeyGuideOpen(true);
-        }}
-        settings={settings}
-        update={update}
-        dirty={dirty}
-        onSave={() => {
-          save();
-          toast.success("Settings saved.");
-        }}
-        onDiscard={() => {
-          discard();
-          toast.info("Changes discarded.");
-        }}
-        facts={memory.facts}
-        addFact={memory.addFact}
-        removeFact={memory.removeFact}
-        clearFacts={memory.clearFacts}
-        messages={messages}
-        onClearHistory={() => {
-          clearAllThreads();
-          toast.success("Conversation memory deleted.");
-        }}
-        threads={threads}
-        activeThreadId={activeThreadId}
-        onSelectThread={selectThread}
-        onCreateThread={createThread}
-        onRenameThread={renameThread}
-        onDeleteThread={deleteThread}
-        onExportThread={exportThread}
-        lastProvider={lastProvider}
-        diagnostics={diagnostics}
-        pendingReminders={reminders.reminders.length}
-        stats={stats}
-        isDesktop={isDesktopApp}
-        soundTriggerStatus={soundTriggers.status}
-        soundTriggerPermission={soundTriggers.permission}
-        onDeleteDay={(dayKey) => {
-          setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
-          toast.success("Session removed from conversation memory.");
-        }}
-        onPreview={(uri) => {
-          update("voiceURI", uri);
-          voice.speak("Voice module online. Standing by for your command.", uri);
-        }}
-      />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsPanel
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            initialTab={settingsTab}
+            onOpenApiKeyGuide={() => {
+              setSettingsOpen(false);
+              setApiKeyGuideOpen(true);
+            }}
+            settings={settings}
+            update={update}
+            dirty={dirty}
+            onSave={() => {
+              save();
+              toast.success("Settings saved.");
+            }}
+            onDiscard={() => {
+              discard();
+              toast.info("Changes discarded.");
+            }}
+            facts={memory.facts}
+            addFact={memory.addFact}
+            removeFact={memory.removeFact}
+            clearFacts={memory.clearFacts}
+            messages={messages}
+            onClearHistory={() => {
+              clearAllThreads();
+              toast.success("Conversation memory deleted.");
+            }}
+            threads={threads}
+            activeThreadId={activeThreadId}
+            onSelectThread={selectThread}
+            onCreateThread={createThread}
+            onRenameThread={renameThread}
+            onDeleteThread={deleteThread}
+            onExportThread={exportThread}
+            lastProvider={lastProvider}
+            diagnostics={diagnostics}
+            pendingReminders={reminders.reminders.length}
+            stats={stats}
+            isDesktop={isDesktopApp}
+            soundTriggerStatus={soundTriggers.status}
+            soundTriggerPermission={soundTriggers.permission}
+            onDeleteDay={(dayKey) => {
+              setMessages((m) => m.filter((x) => new Date(x.at ?? 0).toDateString() !== dayKey));
+              toast.success("Session removed from conversation memory.");
+            }}
+            onPreview={(uri) => {
+              update("voiceURI", uri);
+              voice.speak("Voice module online. Standing by for your command.", uri);
+            }}
+          />
+        )}
+      </Suspense>
 
       {scheduledPopup && firedAlerts.length === 0 && (
         <div

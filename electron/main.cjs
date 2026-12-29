@@ -248,11 +248,25 @@ function ensureWhisperWorker() {
   return whisperReadyPromise;
 }
 
+let whisperIdleTimer = null;
+const WHISPER_IDLE_MS = 10 * 60 * 1000;
+
+function scheduleWhisperIdleUnload() {
+  if (whisperIdleTimer) clearTimeout(whisperIdleTimer);
+  whisperIdleTimer = setTimeout(() => {
+    whisperIdleTimer = null;
+    if (whisperPending.size === 0) {
+      stopWhisperWorker();
+    }
+  }, WHISPER_IDLE_MS);
+}
+
 async function transcribeLocal(payload) {
   const ready = await ensureWhisperWorker();
   if (!ready.ok || !whisperProcess || !whisperProcess.stdin) {
     return { ok: false, error: ready.error || "Local Whisper unavailable." };
   }
+  scheduleWhisperIdleUnload();
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {

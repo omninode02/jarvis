@@ -80,7 +80,7 @@ export function ProactiveBar({
         <div
           key={a.id}
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-100 shadow-lg backdrop-blur-md"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-950/92 px-3 py-2 text-xs text-amber-100 shadow-lg"
         >
           <div className="flex min-w-0 items-center gap-2">
             <BellRing className="size-4 shrink-0 animate-bounce text-amber-300" />
@@ -144,7 +144,7 @@ export function ProactiveBar({
       )}
 
       {adding && onAddReminder && (
-        <div className="space-y-1.5 rounded-xl border border-white/15 bg-white/[0.04] p-2 backdrop-blur-md">
+        <div className="space-y-1.5 rounded-xl border border-white/15 bg-[#0a101d]/92 p-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <input
               type="text"

@@ -229,11 +229,14 @@ async function streamOllamaChat(payload, sendEvent) {
   if (system) {
     messages.push({ role: "system", content: system });
   }
-  for (const turn of history) {
+  const recentHistory = history.slice(-8);
+  for (const turn of recentHistory) {
     if (!turn || typeof turn.content !== "string") continue;
     const role = turn.role === "assistant" ? "assistant" : "user";
     messages.push({ role, content: turn.content });
   }
+  const totalChars = messages.reduce((acc, m) => acc + m.content.length, 0);
+  const dynamicCtx = messages.length <= 3 && totalChars < 1200 ? 1024 : 2048;
 
   // Abort any prior in-flight chat so two CPU inferences never contend on laptop cores.
   for (const [prevId, prevCtrl] of activeChats.entries()) {
@@ -266,7 +269,7 @@ async function streamOllamaChat(payload, sendEvent) {
           repeat_last_n: 128,
           top_p: 0.9,
           top_k: 40,
-          num_ctx: 2048,
+          num_ctx: typeof payload?.numCtx === "number" ? payload.numCtx : dynamicCtx,
           num_batch: 512,
           num_predict: typeof payload?.maxTokens === "number" ? payload.maxTokens : 200,
         },

@@ -52,7 +52,7 @@ export function FocusTimerPill({ timers, onStartTimer, onExtendTimer, onCancelTi
   const pct = Math.min(100, Math.max(0, ((total - remaining) / total) * 100));
 
   return (
-    <div className="mb-2 w-full max-w-xs overflow-hidden rounded-2xl border border-white/15 bg-white/[0.04] px-3 py-2 backdrop-blur-md">
+    <div className="mb-2 w-full max-w-xs overflow-hidden rounded-2xl border border-white/15 bg-[#0a101d]/92 px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Timer className="size-3.5 shrink-0 animate-pulse text-[color:var(--neon)]" />

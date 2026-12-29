@@ -28,7 +28,7 @@ export function Header({
   const initials = assistantName.toUpperCase().split("").join(".") + ".";
 
   const pillBtn =
-    "flex items-center gap-1.5 rounded-full border border-border bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur-md transition hover:border-white/25 hover:bg-white/[0.07] hover:text-foreground";
+    "flex items-center gap-1.5 rounded-full border border-border bg-[#0a101d]/92 px-3 py-1.5 text-xs font-medium text-muted-foreground transition hover:border-white/25 hover:bg-white/[0.07] hover:text-foreground";
 
   return (
     <header className="flex items-center justify-between gap-2 px-1 py-3 sm:px-2">
@@ -38,7 +38,7 @@ export function Header({
           onClick={onOpenSettings}
           title="Open system settings"
           aria-label="Open system settings"
-          className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-white/[0.04] text-foreground backdrop-blur-md transition hover:border-white/25 hover:bg-white/[0.08]"
+          className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-[#0a101d]/92 text-foreground transition hover:border-white/25 hover:bg-white/[0.08]"
         >
           <Settings className="size-4 text-[color:var(--neon)]" />
         </button>
