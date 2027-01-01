@@ -262,7 +262,7 @@ async function streamOllamaChat(payload, sendEvent) {
         model,
         messages,
         stream: true,
-        keep_alive: typeof payload?.keepAlive === "string" ? payload.keepAlive : "10m",
+        keep_alive: typeof payload?.keepAlive === "string" ? payload.keepAlive : "3m",
         options: {
           temperature: typeof payload?.temperature === "number" ? payload.temperature : 0.6,
           repeat_penalty: 1.2,

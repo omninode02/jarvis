@@ -13,6 +13,8 @@ const {
   dialog,
 } = require("electron");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=256");
+app.commandLine.appendSwitch("disk-cache-size", "1048576");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -528,12 +530,16 @@ function createWindow() {
       if (!win.isDestroyed()) {
         win.webContents.send("session-reset");
       }
+      stopWhisperWorker();
+      void unloadOllamaModel();
+      void session.defaultSession.clearCache().catch(() => {});
       win.hide();
       return;
     }
     destroyFloatingOrb();
     closeBrowserSession();
     stopWhisperWorker();
+    void unloadOllamaModel();
   });
 
   win.on("closed", () => {
@@ -763,7 +769,6 @@ app.whenReady().then(() => {
   createTray();
   destroyFloatingOrb();
   registerVoiceShortcut(activeShortcut);
-  void warmupOllama();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
     else openJarvisWindow();

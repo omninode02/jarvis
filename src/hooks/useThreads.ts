@@ -13,12 +13,20 @@ const THREADS_KEY = "rakz.assistant.threads.v1";
 const ACTIVE_THREAD_KEY = "rakz.assistant.activeThread.v1";
 const LEGACY_HISTORY_KEY = "rakz.assistant.history.v2";
 const RETENTION_MS = 3 * 86400000;
-const MAX_STORED = 400;
-const MAX_THREADS = 40;
+const MAX_STORED = 120;
+const MAX_THREADS = 15;
 
 export function pruneMessages(list: Message[]): Message[] {
   const cutoff = Date.now() - RETENTION_MS;
-  return list.filter((m) => !m.at || m.at >= cutoff).slice(-MAX_STORED);
+  const trimmed = list.filter((m) => !m.at || m.at >= cutoff).slice(-MAX_STORED);
+  const keepImageFrom = Math.max(0, trimmed.length - 4);
+  return trimmed.map((m, idx) => {
+    if (idx < keepImageFrom && m.image) {
+      const { image: _img, ...rest } = m;
+      return rest;
+    }
+    return m;
+  });
 }
 
 function makeThread(title = "New Chat", messages: Message[] = []): ChatThread {
